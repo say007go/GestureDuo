@@ -25,7 +25,7 @@ template <class C> void cornerView(C &c) {
     c.dot(a.x + (i % 2 ? a.w - 12 : 12), a.y + (i >= 2 ? a.h - 12 : 12), 5,
           empty ? muted : blue);
     c.text(empty ? L"＋" : chordText(cornerEdit[i]), cx - 61, cy, 122,
-           empty ? 18 : 14, empty ? muted : blue, !empty, true);
+           empty ? 18 : 14, empty ? muted : blue, false, true);
     int y = a.start + i * a.step;
     c.text(cornerNames[i], a.split + 32, y + 17, 72, 15);
     c.box(a.field, y, a.fw, 34, rec ? 0xe3efff : 0xf8f9fc, 5,

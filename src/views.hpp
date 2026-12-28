@@ -66,7 +66,7 @@ template <class C> void dial(C &c, const DialVisual &v) {
         pos.x += (dir < 4 ? 1 : -1) * R * .022f;
       c.text(name, pos.x - width / 2, pos.y + 10, width,
              clamp(width / max(1.f, float(name.size()) + 0.5f), 12.f, 14.f),
-             color, selected, true);
+             color, false, true);
     }
   }
   for (int k = 1; k <= (v.live ? 2 : 3); k++) {
@@ -121,11 +121,11 @@ template <class C> void dial(C &c, const DialVisual &v) {
   }
   float w = R * .305f;
   if (R < 192 && idx >= 0) {
-    c.text(nameFor(rows[idx]), x - 134, y + R + 11, 268, 12, blue, true, true);
+    c.text(nameFor(rows[idx]), x - 134, y + R + 11, 268, 12, blue, false, true);
     return;
   }
   c.text(center, x - w / 2, y + (idx >= 0 ? 12 : 0), w,
-         clamp(w / (center.size() + .5f), 12.f, 15.f), blue, true, true);
+         clamp(w / (center.size() + .5f), 12.f, 15.f), blue, false, true);
 }
 template <class C> void wheelView(C &c) {
   WheelRect l;
@@ -210,7 +210,7 @@ template <class C> void catalogView(C &c) {
       c.box(x + 8, cy - 10, 3, 20, blue, 1);
     }
     c.glyph(categoryIcons[i], x + 32, cy, 19, on ? blue : muted);
-    c.text(categories[i], x + 55, cy, 138, 14, on ? blue : ink, on);
+    c.text(categories[i], x + 55, cy, 138, 14, on ? blue : ink, false);
   }
   for (int k = 0; k < r.count && k + libOffset < int(optionsShown.size());
        k++) {

@@ -264,10 +264,8 @@ struct Canvas {
                                       y + 35.5f),
                           6.f, 6.f),
         br, 1.f);
-    text(s, float(x), y + 18.f, float(w), 14.5f,
-         primary ? (dark ? 0x0c1e2e : 0xffffff) : ink, primary, true,
-         L"Microsoft YaHei UI",
-         primary ? DWRITE_FONT_WEIGHT_SEMI_BOLD : DWRITE_FONT_WEIGHT_MEDIUM);
+    text(s, float(x), y + 18.f, float(w), 14.f,
+         primary ? (dark ? 0x0c1e2e : 0xffffff) : ink, false, true);
   }
   void gesture(const Hand &h, float cx, float cy, float width) {
     if (h.empty()) {
@@ -370,12 +368,11 @@ struct Canvas {
          L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_BOLD);
     for (int i = 0; i < 2; i++) {
       int tx = 184 + i * 96;
-      text(i ? L"手势轮盘" : L"动作管理", tx, 43, 92, 16,
-           !cornerPage && i == wheelPage ? blue : muted,
-           !cornerPage && i == wheelPage, true);
+      text(i ? L"手势轮盘" : L"动作管理", tx, 43, 92, 15.5f,
+           !cornerPage && i == wheelPage ? blue : muted, false, true);
     }
-    text(L"屏幕四角快捷键", 382, 43, 130, 16, cornerPage ? blue : muted,
-         cornerPage, true);
+    text(L"屏幕四角快捷键", 382, 43, 130, 15.5f, cornerPage ? blue : muted,
+         false, true);
     float indX = uiAnim.tabX, indW = uiAnim.tabW;
     if (snapshot)
       uiAnim.targetTab(indX, indW);
@@ -402,11 +399,11 @@ struct Canvas {
       box(24, 83, W - 48, end - 82, 0xdce3eb, 9);
       box(24, 82, W - 48, end - 82, 0xffffff, 9, 0xd6dde6);
       box(25, 83, W - 50, 42, 0xf9fafc, 8);
-      text(L"动作", col(0), 104, 120, 14, muted, true);
-      text(L"鼠标手势", col(1) - 40, 104, 80, 14, muted, true, true);
-      text(L"触控板手势", col(2) - 55, 104, 110, 14, muted, true, true);
-      text(L"执行操作", col(3) - 14, 104, 120, 14, muted, true);
-      text(L"适用范围", col(5), 104, 120, 14, muted, true);
+      text(L"动作", col(0), 104, 120, 13.5f, muted, false);
+      text(L"鼠标手势", col(1) - 40, 104, 80, 13.5f, muted, false, true);
+      text(L"触控板手势", col(2) - 55, 104, 110, 13.5f, muted, false, true);
+      text(L"执行操作", col(3) - 14, 104, 120, 13.5f, muted, false);
+      text(L"适用范围", col(5), 104, 120, 13.5f, muted, false);
 
       const int rh = rowHeight();
       float curScroll = snapshot ? float(offset * rh) : uiAnim.scrollY;
@@ -463,7 +460,7 @@ struct Canvas {
               int w = max(28, 14 + int(name.size()) * 8);
               box(x, y - 12, w, 24, 0xf5f6f9, 4, 0xc8d0db);
               text(name, x, y, w, 12.5f, ink, false, true,
-                   L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_MEDIUM);
+                   L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_REGULAR);
               x += w + 16;
               if (k + 1 < keys.size())
                 text(L"+", x - 16, y, 16, 12, muted, false, true);

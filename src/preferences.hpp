@@ -158,8 +158,8 @@ template <class Painter> void paint(Painter &p) {
       p.box(r.x + slide + 1, r.y + 1, 109, r.h - 2, 0xe3efff, 5, blue);
     else
       highlight(Free + n);
-    p.text(n ? L"手势轮盘" : L"自由手势", r.x + slide, r.y + r.h / 2, 111, 14,
-           n == radial ? blue : muted, n == radial, true);
+    p.text(n ? L"手势轮盘" : L"自由手势", r.x + slide, r.y + r.h / 2, 111, 13.5f,
+           n == radial ? blue : muted, false, true);
   }
   p.text(L"外观主题", x + 16, l.second + l.row / 2, 100, 15);
   auto themes = l.area(Auto);
@@ -173,8 +173,8 @@ template <class Painter> void paint(Painter &p) {
     p.text(i == 0   ? L"跟随系统"
            : i == 1 ? L"浅色"
                     : L"深色",
-           r.x + slide, r.y + r.h / 2, 74, 13, i == theme ? blue : muted,
-           i == theme, true);
+           r.x + slide, r.y + r.h / 2, 74, 13, i == theme ? blue : muted, false,
+           true);
   }
   sw(Trace, L"显示鼠标手势轨迹", traceOn, L"");
   sw(Feedback, L"显示识别结果", feedback, L"");
