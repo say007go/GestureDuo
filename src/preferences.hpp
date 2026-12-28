@@ -32,17 +32,15 @@ struct Rect {
 struct Layout {
   int width = 420, left = W - width, x = left + 22, inner = width - 44;
 
-  int header = H < 480 ? 34 : H < 540 ? 40 : 52;
-  int section = H < 480 ? 16 : H < 540 ? 22 : 28;
-  int aboutH = H < 480 ? 44 : H < 560 ? 52 : 60;
+  int header = H < 480 ? 36 : H < 540 ? 42 : 52;
+  int section = H < 480 ? 18 : H < 540 ? 22 : 30;
   int quitH = H < 480 ? 28 : 34;
-  int gap = H < 480 ? 4 : 8;
-  int row = clamp((H - header - 3 * section - aboutH - quitH - gap * 2 - 4) / 9,
-                  20, 46);
+  int gap = H < 480 ? 6 : 10;
+  int row = clamp((H - header - 3 * section - quitH - gap * 2 - 4) / 10, 22, 48);
   int first = header + section, second = first + 3 * row + section,
       third = second + 3 * row + section;
   int about = third + 3 * row + gap;
-  int bottom = min(H - quitH - 2, max(about + aboutH + gap, H - quitH - 8));
+  int bottom = min(H - quitH - 2, max(about + row + gap, H - quitH - 8));
   Rect area(int item) const {
     switch (item) {
     case Close:
@@ -68,10 +66,10 @@ struct Layout {
     case Exclude:
     case Windows:
       return {x, third + (item - Startup) * row, inner, row};
-    case GitHub:
-      return {x, about, inner, aboutH / 2};
     case Author:
-      return {x, about + aboutH / 2, inner, aboutH - aboutH / 2};
+      return {x, about, inner - 44, row};
+    case GitHub:
+      return {x + inner - 44, about, 44, row};
     case Quit:
       return {x, bottom, 170, quitH};
     default:
@@ -191,20 +189,18 @@ template <class Painter> void paint(Painter &p) {
   p.icon(0xe76c, x + w - 26, ey, muted);
   p.text(L"Windows 触摸板设置", x + 16, ey + l.row, 275, 15);
   p.icon(0xe8a7, x + w - 26, ey + l.row, muted);
-  p.box(x, l.about, w, l.aboutH, 0xffffff, 8, 0xd6dde6);
-  p.box(x + 1, l.about + l.aboutH / 2, w - 2, 1, 0xe1e6ec, 0);
-  highlight(GitHub);
+  p.box(x, l.about, w, l.row, 0xffffff, 8, 0xd6dde6);
   highlight(Author);
-  int gy = l.about + l.aboutH / 4;
-  p.text(L"GitHub 开源项目", x + 16, gy, 150, 13, ink, true);
-  p.text(L"say007go/GestureDuo", x + 150, gy, w - 186, 12, blue, false, true);
-  p.icon(0xe8a7, x + w - 24, gy, blue);
-  int ay = l.about + l.aboutH * 3 / 4;
-  p.text(L"开发者：圣婴  |  微信：say007go", x + 16, ay, w - 52, 12, muted);
-  p.icon(0xe8c8, x + w - 24, ay, muted);
+  highlight(GitHub);
+  int ay = l.about + l.row / 2;
+  p.text(L"开发者：圣婴  |  微信：say007go", x + 16, ay, w - 66, 13, muted);
+  p.box(x + w - 44, l.about + 8, 1, max(10, l.row - 16), 0xe1e6ec, 0);
+  p.github(float(x + w - 22), float(ay), 18.f,
+           (hover == GitHub || focus == GitHub) ? blue : ink);
   highlight(Quit);
-  p.icon(0xe7e8, x + 17, l.bottom + 17, muted);
-  p.text(L"退出 GestureDuo", x + 37, l.bottom + 17, 138, 14, muted, false);
+  p.icon(0xe7e8, x + 17, l.bottom + l.quitH / 2, muted);
+  p.text(L"退出 GestureDuo", x + 37, l.bottom + l.quitH / 2, 138, 14, muted,
+         false);
 }
 void act(int item);
 } // namespace prefs

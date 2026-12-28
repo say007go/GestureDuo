@@ -157,6 +157,9 @@ struct Canvas {
   void glyph(int id, float x, float y, float size, int color) {
     d2d::drawSymbol(rt, br, outlines, id, x, y, size, color);
   }
+  void github(float x, float y, float size, int color) {
+    d2d::drawGitHub(rt, br, x, y, size, color);
+  }
   void icon(int c, float x, float y, int color = ink) {
     text(wstring(1, wchar_t(c)), x - 14.f, y, 28.f, 16.f, color, false, true,
          L"Segoe Fluent Icons");
