@@ -22,7 +22,7 @@ struct FormatEntry {
   std::wstring family;
   float pixels;
   int weight;
-  bool center;
+  int align;
   IDWriteTextFormat *fmt;
 };
 inline std::vector<FormatEntry> formats;
@@ -67,12 +67,12 @@ inline bool init() {
 }
 
 inline IDWriteTextFormat *textFormat(const wchar_t *family, float pixels,
-                                     int weight, bool center) {
+                                     int weight, int align) {
   if (!init())
     return nullptr;
   pixels = roundf(pixels * 4.f) / 4.f;
   for (auto &e : formats)
-    if (e.pixels == pixels && e.weight == weight && e.center == center &&
+    if (e.pixels == pixels && e.weight == weight && e.align == align &&
         e.family == family)
       return e.fmt;
   if (formats.size() >= 96) {
@@ -87,8 +87,9 @@ inline IDWriteTextFormat *textFormat(const wchar_t *family, float pixels,
                                   DWRITE_FONT_STRETCH_NORMAL, pixels, L"zh-CN",
                                   &fmt)))
     return nullptr;
-  fmt->SetTextAlignment(center ? DWRITE_TEXT_ALIGNMENT_CENTER
-                               : DWRITE_TEXT_ALIGNMENT_LEADING);
+  fmt->SetTextAlignment(align == 1   ? DWRITE_TEXT_ALIGNMENT_CENTER
+                        : align == 2 ? DWRITE_TEXT_ALIGNMENT_TRAILING
+                                     : DWRITE_TEXT_ALIGNMENT_LEADING);
   fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
   fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
   DWRITE_TRIMMING trim{DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
@@ -99,7 +100,7 @@ inline IDWriteTextFormat *textFormat(const wchar_t *family, float pixels,
   } else {
     fmt->SetTrimming(&trim, nullptr);
   }
-  formats.push_back({family, pixels, weight, center, fmt});
+  formats.push_back({family, pixels, weight, align, fmt});
   return fmt;
 }
 

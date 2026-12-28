@@ -277,16 +277,36 @@ void clickScope(int x, int y) {
   }
   redraw();
 }
+pair<int, int> cellBounds(int c) {
+  int half1 = min(48, (col(2) - col(1)) / 2 - 8);
+  int half2 = min(int(W * .082f),
+                  min(col(2) - (col(1) + half1) - 8, col(3) - 24 - col(2)));
+  switch (c) {
+  case 0:
+    return {col(0) + 25, col(1) - half1 - 8};
+  case 1:
+    return {col(1) - half1, col(1) + half1};
+  case 2:
+    return {col(2) - half2, col(2) + half2};
+  case 3:
+    return {col(3) - 20, col(5) - 12};
+  case 4:
+    return {col(5) - 8, col(4) - 24};
+  default:
+    return {col(4) - 18, col(4) + 18};
+  }
+}
 int cellAt(int x) {
-  if (x > col(4) - 23)
+  if (x >= col(4) - 22)
     return 5;
-  if (x >= col(5) - 12)
+  if (x >= col(5) - 10)
     return 4;
-  if (x >= col(3) - 30)
+  if (x >= col(3) - 22)
     return 3;
-  if (x >= (col(1) + col(2)) / 2)
+  int half1 = min(48, (col(2) - col(1)) / 2 - 8);
+  if (x >= col(1) + half1 + 4)
     return 2;
-  if (x >= col(1) - 46)
+  if (x >= col(1) - half1 - 4)
     return 1;
   return 0;
 }

@@ -108,13 +108,15 @@ struct Canvas {
   }
   void text(const wstring &s, float x, float y, float width, float size = 16,
             int color = ink, bool bold = false, bool center = false,
-            const wchar_t *font = L"Microsoft YaHei UI", int weight = 0) {
+            const wchar_t *font = L"Microsoft YaHei UI", int weight = 0,
+            int align = -1) {
     if (s.empty() || !intersects(int(y) - 24, 48))
       return;
     int w = weight ? weight
                    : (bold ? DWRITE_FONT_WEIGHT_SEMI_BOLD
                            : DWRITE_FONT_WEIGHT_REGULAR);
-    auto *fmt = d2d::textFormat(font, size, w, center);
+    int a = align >= 0 ? align : (center ? 1 : 0);
+    auto *fmt = d2d::textFormat(font, size, w, a);
     if (!fmt)
       return;
     br->SetColor(d2d::rgb(color));
@@ -165,14 +167,20 @@ struct Canvas {
          L"Segoe Fluent Icons");
   }
   void button(wstring s, int x, int y, int w, bool primary = false) {
-    box(float(x), float(y), float(w), 36.f, primary ? blue : 0xffffff, 6.f,
-        primary ? blue : 0xd6dce4);
-    if (!primary)
-      fillRect(x + 6.f, y + 35.f, w - 12.f, 1.f,
-               dark ? 0x55ffffff : 0x26000000);
-    else
-      fillRect(x + 6.f, y + 35.f, w - 12.f, 1.f,
-               dark ? 0x33000000 : 0x44000000);
+    int bg = primary ? blue : (dark ? 0x363636 : 0xffffff);
+    int bd = primary ? blue : (dark ? 0x4b4b4b : 0xd0d7e0);
+    br->SetColor(d2d::rgb(bg));
+    rt->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(float(x), float(y), float(x + w),
+                                      float(y + 36)),
+                          6.f, 6.f),
+        br);
+    br->SetColor(d2d::rgb(bd));
+    rt->DrawRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(x + 0.5f, y + 0.5f, x + w - 0.5f,
+                                      y + 35.5f),
+                          6.f, 6.f),
+        br, 1.f);
     text(s, float(x), y + 18.f, float(w), 14.5f,
          primary ? (dark ? 0x0c1e2e : 0xffffff) : ink, primary, true,
          L"Microsoft YaHei UI",
@@ -320,14 +328,12 @@ struct Canvas {
         if (id == selected)
           box(25, y - 14, 3, 28, blue, 1.5);
         if (id == hover && hoverIcon)
-          box(col(0) - 9, y - 18, 36, 36, 0xffffff, 6, blue);
+          box(col(0) - 9, y - 18, 36, 36, dark ? 0x3d3d3d : 0xffffff, 6, blue);
         else if (id == hover && hotCell >= 0) {
-          int stops[] = {36,          col(1) - 46, (col(1) + col(2)) / 2,
-                         col(3) - 30, col(5) - 12, col(4) - 23,
-                         W - 30};
-          box(stops[hotCell] + 3, y - 20,
-              stops[hotCell + 1] - stops[hotCell] - 6, 40, 0xffffff, 5,
-              0xd6dde6);
+          auto [l, r] = cellBounds(hotCell);
+          int bh = min(38, rh - 10);
+          box(float(l), float(y - bh / 2), float(r - l), float(bh),
+              dark ? 0x3d3d3d : 0xffffff, 6, dark ? 0x525252 : 0xd0d7e0);
         }
         if (!d.enabled)
           icon(0xe769, col(0) + 9, y, muted);

@@ -115,8 +115,8 @@ template <class Painter> void paint(Painter &p) {
   auto highlight = [&](int item) {
     auto r = l.area(item);
     if (item == hover || item == focus)
-      p.box(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 0xe3efff, 5,
-            item == focus ? blue : -1);
+      p.box(r.x + 2, r.y + 2, r.w - 4, r.h - 4,
+            dark ? 0x353535 : 0xf4f6f9, 6, item == focus ? blue : -1);
   };
   highlight(Close);
   p.icon(0xe711, W - 40, l.header / 2);
@@ -184,8 +184,8 @@ template <class Painter> void paint(Painter &p) {
   auto count = exclude.empty()
                    ? 0
                    : 1 + std::count(exclude.begin(), exclude.end(), L';');
-  p.text(count ? to_wstring(count) + L" 个应用" : L"未设置", x + w - 134, ey,
-         94, 13, muted, false, true);
+  p.text(count ? to_wstring(count) + L" 个应用" : L"未设置", x + w - 140, ey,
+         100, 13, muted, false, false, L"Microsoft YaHei UI", 0, 2);
   p.icon(0xe76c, x + w - 26, ey, muted);
   p.text(L"Windows 触摸板设置", x + 16, ey + l.row, 275, 15);
   p.icon(0xe8a7, x + w - 26, ey + l.row, muted);
