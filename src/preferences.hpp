@@ -94,6 +94,7 @@ void show() {
   ::hover = hotCell = -1;
   ShowWindow(searchBox, SW_HIDE);
   SetFocus(win);
+  drawerSlideStart();
   redraw();
 }
 void hide() {
@@ -106,20 +107,26 @@ void hide() {
 }
 template <class Painter> void paint(Painter &p) {
   Layout l;
-  int x = l.x, w = l.inner;
-  p.fillRect(0, 0, l.left, H, dark ? 0x600c1320 : 0x3e0c1320);
-  for (int j = 1; j <= 10; j++)
-    p.fillRect(l.left - j, 0, 1, H, (uint32_t(2 * (11 - j)) << 24) | 0x0a101c);
-  p.box(l.left, 0, l.width + 1, H + 1, dark ? 0x202020 : 0xf3f3f3, 0);
+  float prog = p.snapshot ? 1.f : drawerProgress();
+  float slide = (1.f - prog) * 36.f;
+  int x = int(l.x + slide), w = l.inner;
+  uint32_t dimA = uint32_t((dark ? 104 : 58) * prog) << 24;
+  p.fillRect(0, 0, float(l.left + slide), float(H), dimA | 0x0c1320);
+  for (int j = 1; j <= 18; j++) {
+    float t = 1.f - float(j) / 19.f;
+    uint32_t a = uint32_t((dark ? 48.f : 26.f) * prog * t * t) << 24;
+    p.fillRect(l.left + slide - j, 0, 1, float(H), a | 0x000000);
+  }
+  p.box(l.left + slide, 0, l.width + 1, H + 1, dark ? 0x202020 : 0xf3f3f3, 0);
   p.text(L"设置", x, l.header / 2, 115, 23, ink, true);
   auto highlight = [&](int item) {
     auto r = l.area(item);
     if (item == hover || item == focus)
-      p.box(r.x + 2, r.y + 2, r.w - 4, r.h - 4,
+      p.box(r.x + slide + 2, r.y + 2, r.w - 4, r.h - 4,
             dark ? 0x353535 : 0xf4f6f9, 6, item == focus ? blue : -1);
   };
   highlight(Close);
-  p.icon(0xe711, W - 40, l.header / 2);
+  p.icon(0xe711, W - 40 + slide, l.header / 2);
   auto section = [&](wstring name, int y, int n) {
     p.text(name, x + 2, y - l.section / 2, w, 14, muted, true);
     p.box(x, y, w, n * l.row, 0xffffff, 8, 0xd6dde6);
@@ -144,30 +151,30 @@ template <class Painter> void paint(Painter &p) {
      preview ? L"当前仅预览识别结果" : L"手势匹配后直接执行对应操作");
   auto m = l.area(Free);
   p.text(L"鼠标模式", x + 16, l.first + l.row * 2 + l.row / 2, 105, 15);
-  p.box(m.x, m.y, 222, m.h, 0xf5f6f9, 6, 0xd6dde6);
+  p.box(m.x + slide, m.y, 222, m.h, 0xf5f6f9, 6, 0xd6dde6);
   for (int n = 0; n < 2; n++) {
     auto r = l.area(Free + n);
     if (n == radial)
-      p.box(r.x + 1, r.y + 1, 109, r.h - 2, 0xe3efff, 5, blue);
+      p.box(r.x + slide + 1, r.y + 1, 109, r.h - 2, 0xe3efff, 5, blue);
     else
       highlight(Free + n);
-    p.text(n ? L"手势轮盘" : L"自由手势", r.x, r.y + r.h / 2, 111, 14,
+    p.text(n ? L"手势轮盘" : L"自由手势", r.x + slide, r.y + r.h / 2, 111, 14,
            n == radial ? blue : muted, n == radial, true);
   }
   p.text(L"外观主题", x + 16, l.second + l.row / 2, 100, 15);
   auto themes = l.area(Auto);
-  p.box(themes.x, themes.y, 222, themes.h, 0xf5f6f9, 6, 0xd6dde6);
+  p.box(themes.x + slide, themes.y, 222, themes.h, 0xf5f6f9, 6, 0xd6dde6);
   for (int i = 0; i < 3; i++) {
     auto r = l.area(Auto + i);
     if (i == theme)
-      p.box(r.x + 1, r.y + 1, 72, r.h - 2, 0xe3efff, 5, blue);
+      p.box(r.x + slide + 1, r.y + 1, 72, r.h - 2, 0xe3efff, 5, blue);
     else
       highlight(Auto + i);
     p.text(i == 0   ? L"跟随系统"
            : i == 1 ? L"浅色"
                     : L"深色",
-           r.x, r.y + r.h / 2, 74, 13, i == theme ? blue : muted, i == theme,
-           true);
+           r.x + slide, r.y + r.h / 2, 74, 13, i == theme ? blue : muted,
+           i == theme, true);
   }
   sw(Trace, L"显示鼠标手势轨迹", traceOn, L"");
   sw(Feedback, L"显示识别结果", feedback, L"");

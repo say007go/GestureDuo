@@ -92,13 +92,87 @@ int wheelCode(WPARAM msg, short delta) {
 void notifyUser(wstring, const POINT *endpoint = nullptr);
 bool desktopRoot(HWND);
 bool desktopBlocked(const Action &);
+constexpr UINT animTimer = 55;
+float mouseX = -1000.f, mouseY = -1000.f;
+bool mouseDown = false;
+struct UIAnim {
+  float drawer = 1.f;
+  float tabX = 194.f, tabW = 72.f;
+  float scrollY = 0.f;
+  bool active = false;
+  void targetTab(float &tx, float &tw) const;
+  void kick() {
+    if (testing || smoke || !win)
+      return;
+    if (!active) {
+      active = true;
+      SetTimer(win, animTimer, 16, nullptr);
+    }
+  }
+  void snap();
+  void tick();
+} uiAnim;
+void drawerSlideStart() {
+  if (testing || smoke) {
+    uiAnim.drawer = 1.f;
+    return;
+  }
+  uiAnim.drawer = 0.f;
+  uiAnim.kick();
+}
+float drawerProgress() { return uiAnim.drawer; }
 #include "corner_view.hpp"
 #include "corners.hpp"
 #include "preferences.hpp"
+void UIAnim::targetTab(float &tx, float &tw) const {
+  if (cornerPage) {
+    tx = 395.f;
+    tw = 104.f;
+  } else if (wheelPage) {
+    tx = 290.f;
+    tw = 72.f;
+  } else {
+    tx = 194.f;
+    tw = 72.f;
+  }
+}
+void UIAnim::snap() {
+  drawer = 1.f;
+  targetTab(tabX, tabW);
+  scrollY = float(offset * rowHeight());
+  if (active && win)
+    KillTimer(win, animTimer);
+  active = false;
+}
+void UIAnim::tick() {
+  bool more = false;
+  auto ease = [&](float &v, float target, float k, float eps) {
+    float d = target - v;
+    if (fabsf(d) <= eps) {
+      v = target;
+    } else {
+      v += d * k;
+      more = true;
+    }
+  };
+  ease(drawer, 1.f, 0.30f, 0.008f);
+  float tx, tw;
+  targetTab(tx, tw);
+  ease(tabX, tx, 0.32f, 0.4f);
+  ease(tabW, tw, 0.32f, 0.4f);
+  ease(scrollY, float(offset * rowHeight()), 0.34f, 0.5f);
+  if (!more) {
+    active = false;
+    KillTimer(win, animTimer);
+  }
+  if (IsWindowVisible(win) && !IsIconic(win))
+    InvalidateRect(win, nullptr, FALSE);
+}
 struct Canvas {
   ID2D1RenderTarget *rt;
   ID2D1SolidColorBrush *br;
   int clipTop = 0, clipBottom = INT_MAX, clipLeft = 0;
+  bool snapshot = false;
   bool intersects(int y, int h) const {
     return y + h >= clipTop && y <= clipBottom;
   }
@@ -167,8 +241,17 @@ struct Canvas {
          L"Segoe Fluent Icons");
   }
   void button(wstring s, int x, int y, int w, bool primary = false) {
-    int bg = primary ? blue : (dark ? 0x363636 : 0xffffff);
-    int bd = primary ? blue : (dark ? 0x4b4b4b : 0xd0d7e0);
+    bool hot = !snapshot && mouseX >= x && mouseX < x + w && mouseY >= y &&
+               mouseY < y + 36;
+    bool down = hot && mouseDown;
+    int bg = primary ? (down  ? (dark ? 0x47b5eb : 0x005a9e)
+                        : hot ? (dark ? 0x7ad6ff : 0x1674c4)
+                              : blue)
+                     : (down  ? (dark ? 0x2d2d2d : 0xedeff3)
+                        : hot ? (dark ? 0x3f3f3f : 0xf6f8fb)
+                              : (dark ? 0x353535 : 0xffffff));
+    int bd = primary ? bg : (dark ? (hot ? 0x575757 : 0x484848)
+                                  : (hot ? 0xc2cbd6 : 0xd2d8e1));
     br->SetColor(d2d::rgb(bg));
     rt->FillRoundedRectangle(
         D2D1::RoundedRect(D2D1::RectF(float(x), float(y), float(x + w),
@@ -264,28 +347,42 @@ struct Canvas {
     }
   }
   void toggle(int x, int y, bool on) {
-    box(float(x), float(y - 10), 40.f, 20.f, on ? blue : 0x87919e, 10.f,
-        on ? blue : 0x76808d);
-    dot(x + (on ? 30.f : 10.f), float(y), 6.f,
-        dark && on ? 0x0c1e2e : 0xffffff);
+    auto rr = D2D1::RoundedRect(
+        D2D1::RectF(float(x) + 0.5f, float(y - 10) + 0.5f, float(x + 40) - 0.5f,
+                    float(y + 10) - 0.5f),
+        9.5f, 9.5f);
+    if (on) {
+      br->SetColor(d2d::rgb(blue));
+      rt->FillRoundedRectangle(rr, br);
+      dot(x + 30.f, float(y), 6.f, dark ? 0x0a1929 : 0xffffff);
+    } else {
+      br->SetColor(d2d::argb(dark ? 0x10ffffff : 0x06000000));
+      rt->FillRoundedRectangle(rr, br);
+      br->SetColor(d2d::rgb(dark ? 0x9e9e9e : 0x626b78));
+      rt->DrawRoundedRectangle(rr, br, 1.35f);
+      dot(x + 10.f, float(y), 5.5f, dark ? 0xcfcfcf : 0x5c6573);
+    }
   }
   void paint() {
     rt->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale));
-    rt->Clear(d2d::rgb(dark ? 0x202020 : 0xf3f3f3));
-    text(L"GestureDuo", 24, 42, 157, 23, ink, true, false, L"Segoe UI",
-         DWRITE_FONT_WEIGHT_BOLD);
+    if (!snapshot && d2d::micaEnabled)
+      rt->Clear(D2D1::ColorF(0, 0, 0, 0));
+    else
+      rt->Clear(d2d::rgb(dark ? 0x202020 : 0xf3f3f3));
+    text(L"GestureDuo", 24, 42, 157, 23, ink, true, false,
+         L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_BOLD);
     for (int i = 0; i < 2; i++) {
       int tx = 184 + i * 96;
       text(i ? L"手势轮盘" : L"动作管理", tx, 43, 92, 16,
            !cornerPage && i == wheelPage ? blue : muted,
            !cornerPage && i == wheelPage, true);
-      if (!cornerPage && i == wheelPage)
-        box(tx + 10, 64, 72, 3, blue, 1.5);
     }
     text(L"屏幕四角快捷键", 382, 43, 130, 16, cornerPage ? blue : muted,
          cornerPage, true);
-    if (cornerPage)
-      box(395, 64, 104, 3, blue, 1.5);
+    float indX = uiAnim.tabX, indW = uiAnim.tabW;
+    if (snapshot)
+      uiAnim.targetTab(indX, indW);
+    box(indX, 64, indW, 3, blue, 1.5);
     if (!wheelPage && !cornerPage) {
       int start = 524;
       box(start, 25, W - 204 - start, 38, 0xffffff, 6, 0xd6dde6);
@@ -315,9 +412,15 @@ struct Canvas {
       text(L"适用范围", col(5), 104, 120, 14, muted, true);
 
       const int rh = rowHeight();
-      for (int j = 0; j < countRows() && j + offset < int(visible.size());
-           j++) {
-        int id = visible[j + offset], y = 126 + rh * j + rh / 2;
+      float curScroll = snapshot ? float(offset * rh) : uiAnim.scrollY;
+      int firstRow = max(0, int(floorf(curScroll / rh)) - 1);
+      int lastRow = min(int(visible.size()) - 1, firstRow + countRows() + 2);
+      rt->PushAxisAlignedClip(
+          D2D1::RectF(25.f, 126.f, float(W - 25), float(end - 1)),
+          D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+      for (int k = firstRow; k <= lastRow; k++) {
+        int id = visible[k];
+        int y = int(roundf(126.f + k * rh - curScroll + rh * 0.5f));
         if (!intersects(y - rh / 2 - 2, rh + 4))
           continue;
         auto &d = rows[id];
@@ -363,7 +466,7 @@ struct Canvas {
               int w = max(28, 14 + int(name.size()) * 8);
               box(x, y - 12, w, 24, 0xf5f6f9, 4, 0xc8d0db);
               text(name, x, y, w, 12.5f, ink, false, true,
-                   L"Microsoft YaHei UI", DWRITE_FONT_WEIGHT_MEDIUM);
+                   L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_MEDIUM);
               x += w + 16;
               if (k + 1 < keys.size())
                 text(L"+", x - 16, y, 16, 12, muted, false, true);
@@ -379,6 +482,7 @@ struct Canvas {
         }
         icon(0xe712, col(4), y, muted);
       }
+      rt->PopAxisAlignedClip();
       if (visible.empty())
         text(content(searchBox).empty()
                  ? L"还没有动作，点击「新建动作」开始设置"
@@ -386,7 +490,9 @@ struct Canvas {
              0, 214, W, 15, muted, false, true);
       if (int(visible.size()) > countRows()) {
         float step = (end - 126.f) / visible.size();
-        box(W - 17, 126 + offset * step, 4, max(10.f, step * countRows()),
+        float fracOffset = (snapshot ? float(offset * rh) : uiAnim.scrollY) /
+                           max(1, rh);
+        box(W - 17, 126 + fracOffset * step, 4, max(10.f, step * countRows()),
             0x9aabba, 2);
       }
     }
@@ -1378,11 +1484,13 @@ void click(int x, int y, bool right) {
       captureCorner = -1;
       ShowWindow(searchBox, SW_SHOW);
       goPage(x >= 280);
+      uiAnim.kick();
       redraw();
     } else if (x >= 382 && x < 512 && !cornerPage) {
       if (wheelPage)
         goPage(false);
       openCorners();
+      uiAnim.kick();
     } else if (!wheelPage && !cornerPage && x >= W - 190)
       openLibrary();
     else if (!wheelPage && !cornerPage && x >= 524)
@@ -1434,32 +1542,32 @@ void render(HDC dc, bool snapshot = false) {
   GetClientRect(win, &r);
   if (!r.right || !r.bottom)
     return;
-  if (!snapshot) {
-    if (!d2d::ensureHwnd(win, UINT(r.right), UINT(r.bottom)))
+    if (!snapshot) {
+      if (!d2d::ensureHwnd(win, UINT(r.right), UINT(r.bottom)))
+        return;
+      auto *rt = d2d::hwndRT;
+      rt->BeginDraw();
+      Canvas{rt, d2d::hwndBrush, 0, INT_MAX, 0, false}.paint();
+      HRESULT hr = rt->EndDraw();
+      if (hr == D2DERR_RECREATE_TARGET) {
+        d2d::releaseLive();
+        InvalidateRect(win, nullptr, FALSE);
+      }
+      surface.full = false;
+      surface.patches.clear();
       return;
-    auto *rt = d2d::hwndRT;
-    rt->BeginDraw();
-    Canvas{rt, d2d::hwndBrush}.paint();
-    HRESULT hr = rt->EndDraw();
-    if (hr == D2DERR_RECREATE_TARGET) {
-      d2d::releaseLive();
-      InvalidateRect(win, nullptr, FALSE);
     }
-    surface.full = false;
-    surface.patches.clear();
-    return;
-  }
-  if (!surface.prepare(dc, r.right, r.bottom))
-    return;
-  HDC mem = surface.dc;
-  auto bmp = surface.bitmap;
-  auto old = surface.previous;
-  if (d2d::ensureDC(mem, r.right, r.bottom)) {
-    auto *rt = d2d::dcRT;
-    rt->BeginDraw();
-    Canvas{rt, d2d::dcBrush}.paint();
-    rt->EndDraw();
-  }
+    if (!surface.prepare(dc, r.right, r.bottom))
+      return;
+    HDC mem = surface.dc;
+    auto bmp = surface.bitmap;
+    auto old = surface.previous;
+    if (d2d::ensureDC(mem, r.right, r.bottom)) {
+      auto *rt = d2d::dcRT;
+      rt->BeginDraw();
+      Canvas{rt, d2d::dcBrush, 0, INT_MAX, 0, true}.paint();
+      rt->EndDraw();
+    }
   surface.full = false;
   surface.patches.clear();
   BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
@@ -1641,9 +1749,31 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     redraw();
     return 0;
   }
+  if (m == WM_MOUSEMOVE) {
+    mouseX = GET_X_LPARAM(l) / scale;
+    mouseY = GET_Y_LPARAM(l) / scale;
+    if ((mode && mode != iconMode) || cornerPage)
+      InvalidateRect(win, nullptr, FALSE);
+  }
+  if (m == WM_LBUTTONDOWN) {
+    mouseX = GET_X_LPARAM(l) / scale;
+    mouseY = GET_Y_LPARAM(l) / scale;
+    mouseDown = true;
+    InvalidateRect(win, nullptr, FALSE);
+  }
+  if (m == WM_LBUTTONUP || m == WM_CAPTURECHANGED) {
+    if (mouseDown) {
+      mouseDown = false;
+      InvalidateRect(win, nullptr, FALSE);
+    }
+  }
   if (m == WM_MOUSELEAVE) {
-    if (hover == -1 && prefs::hover == -1)
+    mouseX = mouseY = -1000.f;
+    mouseDown = false;
+    if (hover == -1 && prefs::hover == -1) {
+      InvalidateRect(win, nullptr, FALSE);
       return 0;
+    }
     prefs::hover = -1;
     hover = -1;
     redraw();
@@ -1725,6 +1855,10 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     return 0;
   }
   if (m == WM_TIMER) {
+    if (a == animTimer) {
+      uiAnim.tick();
+      return 0;
+    }
     if (a == cornerRetry) {
       KillTimer(w, a);
       int slot = waitingCorner;
@@ -1863,6 +1997,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
                               (wheelPage ? WheelRect{}.n : countRows())));
     if (offset != oldOffset) {
       hover = hotCell = -1;
+      uiAnim.kick();
       if (wheelPage) {
         WheelRect a;
         invalidateArea(a.x, a.list - 1, a.side, H - a.list - 116);
