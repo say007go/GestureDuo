@@ -1,0 +1,4 @@
+1 ICON "src/duo.ico"
+1 24 "src/duo.manifest"
+
+101 RCDATA "src/fluent/LICENSE"

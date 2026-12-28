@@ -1,0 +1,10 @@
+# Build & verification artifacts
+checks/
+release/
+*.o
+*.exe
+*.bmp
+*.log
+
+# User configuration
+GestureDuo.json
