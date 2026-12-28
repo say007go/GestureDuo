@@ -17,7 +17,6 @@ inline ID2D1StrokeStyle *strokeDash = nullptr;
 inline ID2D1PathGeometry *iconGeo[64]{};
 inline ID2D1PathGeometry *githubGeo = nullptr;
 inline bool iconsReady = false;
-inline bool micaEnabled = false;
 
 struct FormatEntry {
   std::wstring family;
@@ -303,8 +302,7 @@ inline bool ensureHwnd(HWND hwnd, UINT w, UINT h) {
   }
   D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
       D2D1_RENDER_TARGET_TYPE_DEFAULT,
-      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
-                        D2D1_ALPHA_MODE_PREMULTIPLIED),
+      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
       96.f, 96.f);
   D2D1_HWND_RENDER_TARGET_PROPERTIES hprops =
       D2D1::HwndRenderTargetProperties(hwnd, D2D1::SizeU(w, h),

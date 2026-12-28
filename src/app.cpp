@@ -365,10 +365,7 @@ struct Canvas {
   }
   void paint() {
     rt->SetTransform(D2D1::Matrix3x2F::Scale(scale, scale));
-    if (!snapshot && d2d::micaEnabled)
-      rt->Clear(D2D1::ColorF(0, 0, 0, 0));
-    else
-      rt->Clear(d2d::rgb(dark ? 0x202020 : 0xf3f3f3));
+    rt->Clear(d2d::rgb(dark ? 0x202020 : 0xf3f3f3));
     text(L"GestureDuo", 24, 42, 157, 23, ink, true, false,
          L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_BOLD);
     for (int i = 0; i < 2; i++) {
@@ -387,8 +384,8 @@ struct Canvas {
       int start = 524;
       box(start, 25, W - 204 - start, 38, 0xffffff, 6, 0xd6dde6);
       bool focused = GetFocus() == searchBox;
-      box(start + 3, 61, W - 210 - start, focused ? 2 : 1,
-          focused ? blue : 0x939ba5, 0);
+      if (focused)
+        box(start + 5, 61, W - 214 - start, 2, blue, 1);
       icon(0xe721, start + 20, 44, focused ? blue : muted);
       button(L"＋ 新建动作", W - 190, 26, 112, true);
     }

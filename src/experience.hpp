@@ -61,23 +61,9 @@ void applyTheme() {
                         sizeof(enabled));
   DWORD corner = 2; // DWMWCP_ROUND
   DwmSetWindowAttribute(win, 33, &corner, sizeof(corner));
-  bool mica = false;
-  if (!testing && !smoke) {
-    MARGINS m{-1, -1, -1, -1};
-    DWORD backdrop = 2; // DWMSBT_MAINWINDOW (Win11 Mica)
-    if (SUCCEEDED(DwmExtendFrameIntoClientArea(win, &m)) &&
-        SUCCEEDED(DwmSetWindowAttribute(win, 38, &backdrop, sizeof(backdrop))))
-      mica = true;
-  }
-  d2d::micaEnabled = mica;
-  if (mica) {
-    COLORREF defCol = 0xFFFFFFFF; // DWMWA_COLOR_DEFAULT (seamless Mica titlebar)
-    DwmSetWindowAttribute(win, DWMWA_CAPTION_COLOR, &defCol, sizeof(defCol));
-  } else {
-    COLORREF bg = dark ? RGB(32, 32, 32) : RGB(243, 243, 243);
-    DwmSetWindowAttribute(win, DWMWA_CAPTION_COLOR, &bg, sizeof(bg));
-  }
-  COLORREF fg = dark ? RGB(243, 243, 243) : RGB(26, 26, 26);
+  COLORREF bg = dark ? RGB(32, 32, 32) : RGB(243, 243, 243),
+           fg = dark ? RGB(243, 243, 243) : RGB(26, 26, 26);
+  DwmSetWindowAttribute(win, DWMWA_CAPTION_COLOR, &bg, sizeof(bg));
   DwmSetWindowAttribute(win, DWMWA_TEXT_COLOR, &fg, sizeof(fg));
   if (inputBrush)
     DeleteObject(inputBrush);
