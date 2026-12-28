@@ -6,5 +6,6 @@ release/
 *.bmp
 *.log
 
-# User configuration
+# User configuration & local handoff notes
 GestureDuo.json
+HANDOFF.md
