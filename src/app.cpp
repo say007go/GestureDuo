@@ -34,6 +34,7 @@ wstring content(HWND e) {
 wstring normalized(wstring);
 #include "catalog.hpp"
 #include "experience.hpp"
+int libraryTarget = -1;
 #include "views.hpp"
 void refresh() {
   visible.clear();
@@ -1061,8 +1062,10 @@ void begin(int m, int id, int f = 0) {
   }
   redraw();
 }
+void openLibrary(int target);
 void closeEditor() {
   mode = 0;
+  libraryTarget = -1;
 
   ShowWindow(editBox, SW_HIDE);
   if (!prefs::open)
@@ -1163,14 +1166,19 @@ void more(int i, bool operationOnly = false) {
   auto previous = d;
   int c = 0;
   if (operationOnly) {
-    int choice = menu({L"快捷键", L"打开程序或网址", L"窗口控制"});
+    int choice =
+        menu({L"从预设库选择…", L"快捷键", L"打开程序或网址", L"窗口控制"});
     if (!choice)
       return;
     if (choice == 1) {
-      begin(3, i);
+      openLibrary(i);
       return;
     }
     if (choice == 2) {
+      begin(3, i);
+      return;
+    }
+    if (choice == 3) {
       begin(4, i, 1);
       return;
     }
@@ -2151,6 +2159,10 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     }
     return 0;
   }
+  if (m == WM_LBUTTONDBLCLK && mode == libraryMode) {
+    libraryClick(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale, true);
+    return 0;
+  }
   if (m == WM_LBUTTONUP || m == WM_RBUTTONUP) {
     click(GET_X_LPARAM(l) / scale, GET_Y_LPARAM(l) / scale, m == WM_RBUTTONUP);
     return 0;
@@ -2526,6 +2538,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
   ULONG_PTR token;
   GdiplusStartup(&token, &init, nullptr);
   WNDCLASSW wc{};
+  wc.style = CS_DBLCLKS;
   wc.hInstance = h;
   wc.lpfnWndProc = proc;
   wc.lpszClassName = L"DuoSettings";

@@ -18,7 +18,8 @@ void goPage(bool wheel) {
   }
   SetFocus(win);
 }
-void openLibrary() {
+void openLibrary(int target = -1) {
+  libraryTarget = target;
   mode = libraryMode;
   category = 0;
   ShowWindow(searchBox, SW_HIDE);
@@ -33,6 +34,18 @@ void choosePreset() {
   if (libChoice < 0)
     return;
   auto &p = library[libChoice];
+  if (libraryTarget >= 0 && libraryTarget < int(rows.size())) {
+    auto d = presetAction(p);
+    int t = libraryTarget;
+    rows[t].keys = d.keys;
+    rows[t].target = d.target;
+    selected = t;
+    libraryTarget = -1;
+    closeEditor();
+    persist();
+    notifyUser(L"已更新执行操作");
+    return;
+  }
   int i = matchPreset(p);
   if (i < 0) {
     auto d = presetAction(p);
@@ -51,19 +64,26 @@ void choosePreset() {
   closeEditor();
   persist();
 }
-void libraryClick(int px, int py) {
+void libraryClick(int px, int py, bool dbl = false) {
   CatalogRect r;
   int x = px - r.x, y = py - r.y;
-  if (x < 0 || x >= r.w || y < 0 || y >= r.h)
+  if (x < 0 || x >= r.w || y < 0 || y >= r.h) {
+    if (!dbl)
+      closeEditor();
     return;
+  }
   if (x > r.w - 56 && y < 52) {
     closeEditor();
     return;
   }
   if (py >= r.footer) {
     if (x < 180) {
+      int t = libraryTarget;
       closeEditor();
-      begin(4, -1);
+      if (t >= 0)
+        begin(3, t);
+      else
+        begin(4, -1);
     } else if (x >= r.w - 240 && x < r.w - 138)
       closeEditor();
     else if (x >= r.w - 124)
@@ -81,8 +101,13 @@ void libraryClick(int px, int py) {
     }
   } else {
     int i = (py - r.top) / r.step;
-    if (i < r.count && i + libOffset < int(optionsShown.size()))
+    if (i < r.count && i + libOffset < int(optionsShown.size())) {
       libChoice = optionsShown[i + libOffset];
+      if (dbl) {
+        choosePreset();
+        return;
+      }
+    }
   }
   redraw();
 }

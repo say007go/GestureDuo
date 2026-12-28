@@ -193,8 +193,11 @@ template <class C> void wheelView(C &c) {
 template <class C> void catalogView(C &c) {
   CatalogRect r;
   int x = r.x, y = r.y, w = r.w, split = x + 198;
+  bool pickingOp = libraryTarget >= 0 && libraryTarget < int(rows.size());
   c.box(x, y, w, r.h, 0xffffff, 10, 0xd6dde6);
-  c.text(L"新建动作", x + 24, y + 30, 240, 21, ink, true);
+  c.text(pickingOp ? L"选择执行操作 · " + nameFor(rows[libraryTarget])
+                   : L"新建动作",
+         x + 24, y + 30, w - 80, 20, ink, true);
   c.icon(0xe711, x + w - 30, y + 30);
   c.box(x + 24, y + 57, w - 48, 36, 0xffffff, 5,
         GetFocus() == editBox ? blue : 0xd6dde6);
@@ -223,7 +226,7 @@ template <class C> void catalogView(C &c) {
       c.box(split + 8, cy - r.step / 2 + 1, w - 216, r.step - 2, 0xe3efff, 4);
     c.glyph(a.glyph, split + 30, cy, 19, on ? blue : muted);
     c.text(a.name, split + 52, cy, w - 504, 14, on ? blue : ink);
-    if (existing >= 0)
+    if (!pickingOp && existing >= 0)
       c.text(L"已添加", x + w - 234, cy, 64, 13, muted);
     auto value = operation(presetAction(a));
     int kw = 18;
@@ -242,10 +245,13 @@ template <class C> void catalogView(C &c) {
     c.text(L"没有匹配的预设，可新建自定义动作", split + 20, r.top + 35, w - 238,
            14, muted, false, true);
   c.box(x + 1, r.footer, w - 2, 1, 0xd6dde6, 0);
-  c.text(L"＋ 自定义动作", x + 24, r.footer + 32, 156, 15, blue);
+  c.text(pickingOp ? L"＋ 自定义快捷键" : L"＋ 自定义动作", x + 24,
+         r.footer + 32, 156, 15, blue);
   c.button(L"取消", x + w - 240, r.footer + 14, 100);
-  c.button(libChoice >= 0 && matchPreset(library[libChoice]) >= 0 ? L"定位动作"
-                                                                  : L"添加",
+  c.button(pickingOp ? L"应用"
+           : (libChoice >= 0 && matchPreset(library[libChoice]) >= 0
+                  ? L"定位动作"
+                  : L"添加"),
            x + w - 124, r.footer + 14, 100, true);
 }
 template <class C> void iconView(C &c) {
