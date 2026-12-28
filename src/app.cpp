@@ -2,6 +2,7 @@
 #include "login.hpp"
 #include "shellview.hpp"
 #include <commctrl.h>
+#include <commdlg.h>
 #include <dwmapi.h>
 #include <gdiplus.h>
 #include <shlwapi.h>
@@ -1340,6 +1341,119 @@ void prefs::act(int item) {
   case Windows:
     openTouchSettings();
     break;
+  case Export: {
+    if (testing)
+      break;
+    wchar_t path[MAX_PATH] = L"GestureDuo-backup.json";
+    OPENFILENAMEW ofn{sizeof(ofn)};
+    ofn.hwndOwner = win;
+    ofn.lpstrFilter = L"GestureDuo 配置文件 (*.json)\0*.json\0所有文件 (*.*)\0*.*\0";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.lpstrDefExt = L"json";
+    ofn.Flags = OFN_OVERWRITEPROMPT | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    editing = true;
+    bool picked = GetSaveFileNameW(&ofn) != 0;
+    editing = false;
+    if (!picked)
+      break;
+    auto s = encode();
+    string buf(s.size() * 4, 0);
+    int n = WideCharToMultiByte(CP_UTF8, 0, s.data(), int(s.size()), buf.data(),
+                                int(buf.size()), 0, 0);
+    auto f = _wfopen(path, L"wb");
+    bool ok = f && fwrite(buf.data(), 1, n, f) == size_t(n);
+    if (f && fclose(f) != 0)
+      ok = false;
+    notifyUser(ok ? L"配置已导出" : L"导出配置失败");
+    if (!ok)
+      MessageBoxW(win, L"无法写入导出文件，请检查目标文件夹的写入权限。",
+                  L"导出失败", MB_ICONERROR);
+    break;
+  }
+  case Import: {
+    if (testing)
+      break;
+    wchar_t path[MAX_PATH]{};
+    OPENFILENAMEW ofn{sizeof(ofn)};
+    ofn.hwndOwner = win;
+    ofn.lpstrFilter = L"GestureDuo 配置文件 (*.json)\0*.json\0所有文件 (*.*)\0*.*\0";
+    ofn.lpstrFile = path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+    editing = true;
+    bool picked = GetOpenFileNameW(&ofn) != 0;
+    editing = false;
+    if (!picked)
+      break;
+    auto f = _wfopen(path, L"rb");
+    if (!f) {
+      MessageBoxW(win, L"无法读取所选配置文件。", L"导入失败", MB_ICONERROR);
+      break;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    rewind(f);
+    string raw;
+    if (sz > 0 && sz <= 16 * 1024 * 1024) {
+      raw.resize(sz);
+      if (fread(raw.data(), 1, sz, f) != size_t(sz))
+        raw.clear();
+    }
+    fclose(f);
+    if (raw.size() >= 3 && (unsigned char)raw[0] == 0xEF &&
+        (unsigned char)raw[1] == 0xBB && (unsigned char)raw[2] == 0xBF)
+      raw.erase(0, 3);
+    int wlen = raw.empty() ? 0
+                           : MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                                                 raw.data(), int(raw.size()),
+                                                 nullptr, 0);
+    wstring text;
+    if (wlen > 0) {
+      text.resize(wlen);
+      MultiByteToWideChar(CP_UTF8, 0, raw.data(), int(raw.size()), text.data(),
+                          wlen);
+    }
+    bool valid = false;
+    try {
+      if (!text.empty()) {
+        auto parsed = mouse::Parser{text}.parse();
+        valid = parsed.obj.count(L"actions") > 0;
+      }
+    } catch (...) {
+      valid = false;
+    }
+    if (!valid) {
+      MessageBoxW(win,
+                  L"所选文件不是有效的 GestureDuo JSON 配置文件，当前设置未被修改。",
+                  L"导入失败", MB_ICONWARNING);
+      break;
+    }
+    editing = true;
+    int confirm = MessageBoxW(
+        win,
+        L"导入将覆盖当前所有的手势动作、轮盘布局与屏幕四角设置。\n\n确定继续导入吗？",
+        L"确认导入配置", MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2);
+    editing = false;
+    if (confirm != IDOK)
+      break;
+    auto backup = encode();
+    try {
+      load(text);
+    } catch (...) {
+      load(backup);
+      MessageBoxW(win, L"配置文件解析异常，已自动恢复原设置。", L"导入失败",
+                  MB_ICONERROR);
+      break;
+    }
+    cornerBaseline = cornerEdit = corners;
+    selected = offset = 0;
+    uiAnim.snap();
+    applyTheme();
+    persist();
+    notifyUser(L"配置已导入");
+    break;
+  }
   case GitHub:
     if (!testing)
       ShellExecuteW(win, L"open", L"https://github.com/say007go/GestureDuo",

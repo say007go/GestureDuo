@@ -13,7 +13,7 @@ if ($clang) {
 New-Item -ItemType Directory -Force -Path checks, release | Out-Null
 & "$bin\windres.exe" src/app.rc -O coff -o checks/app.o
 if($LASTEXITCODE){throw 'resource'}
-& "$bin\clang++.exe" -D_WIN32_WINNT=0x0A00 src/app.cpp checks/app.o -std=c++17 -Os -static -s -municode -mwindows -lhid -ld2d1 -ldwrite -lgdiplus -lgdi32 -lshlwapi -lshell32 -ldwmapi -lcomctl32 -lole32 -loleaut32 -luuid -o checks/GestureDuo.exe
+& "$bin\clang++.exe" -D_WIN32_WINNT=0x0A00 src/app.cpp checks/app.o -std=c++17 -Os -static -s -municode -mwindows -lhid -ld2d1 -ldwrite -lgdiplus -lgdi32 -lshlwapi -lshell32 -ldwmapi -lcomctl32 -lcomdlg32 -lole32 -loleaut32 -luuid -o checks/GestureDuo.exe
 if($LASTEXITCODE){throw 'compile'}
 $p=Start-Process "$PWD\checks\GestureDuo.exe" -WorkingDirectory "$PWD\checks" -ArgumentList '--test' -WindowStyle Hidden -PassThru -Wait
 if($p.ExitCode){throw "test $($p.ExitCode)"}

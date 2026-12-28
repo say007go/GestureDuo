@@ -15,6 +15,8 @@ enum Item {
   Startup,
   Exclude,
   Windows,
+  Export,
+  Import,
   GitHub,
   Author,
   Quit,
@@ -32,14 +34,14 @@ struct Rect {
 struct Layout {
   int width = 420, left = W - width, x = left + 22, inner = width - 44;
 
-  int header = H < 480 ? 36 : H < 540 ? 42 : 52;
-  int section = H < 480 ? 18 : H < 540 ? 22 : 30;
-  int quitH = H < 480 ? 28 : 34;
-  int gap = H < 480 ? 6 : 10;
-  int row = clamp((H - header - 3 * section - quitH - gap * 2 - 4) / 10, 22, 48);
+  int header = H < 480 ? 34 : H < 540 ? 40 : 50;
+  int section = H < 480 ? 16 : H < 540 ? 22 : 28;
+  int quitH = H < 480 ? 26 : 34;
+  int gap = H < 480 ? 4 : 10;
+  int row = clamp((H - header - 3 * section - quitH - gap * 2 - 4) / 11, 20, 45);
   int first = header + section, second = first + 3 * row + section,
       third = second + 3 * row + section;
-  int about = third + 3 * row + gap;
+  int about = third + 4 * row + gap;
   int bottom = min(H - quitH - 2, max(about + row + gap, H - quitH - 8));
   Rect area(int item) const {
     switch (item) {
@@ -66,6 +68,11 @@ struct Layout {
     case Exclude:
     case Windows:
       return {x, third + (item - Startup) * row, inner, row};
+    case Export:
+    case Import:
+      return {W - 260 + (item - Export) * 115,
+              third + 3 * row + row / 2 - min(15, max(9, row / 2 - 1)), 107,
+              min(row - 2, 30)};
     case Author:
       return {x, about, inner - 44, row};
     case GitHub:
@@ -135,7 +142,7 @@ template <class Painter> void paint(Painter &p) {
   };
   section(L"手势识别", l.first, 3);
   section(L"外观与提示", l.second, 3);
-  section(L"应用与系统", l.third, 3);
+  section(L"应用与系统", l.third, 4);
   auto sw = [&](int item, wstring name, bool state, wstring hint) {
     highlight(item);
     int cy = l.area(item).y + l.row / 2;
@@ -196,6 +203,18 @@ template <class Painter> void paint(Painter &p) {
   p.icon(0xe76c, x + w - 26, ey, muted);
   p.text(L"Windows 触摸板设置", x + 16, ey + l.row, 275, 15);
   p.icon(0xe8a7, x + w - 26, ey + l.row, muted);
+  int by = l.third + 3 * l.row + l.row / 2;
+  p.text(L"配置备份", x + 16, by, 105, 15);
+  for (int i = 0; i < 2; i++) {
+    int item = Export + i;
+    auto r = l.area(item);
+    bool hot = item == hover || item == focus;
+    p.box(r.x + slide, r.y, r.w, r.h,
+          hot ? (dark ? 0x3e3e3e : 0xf4f6fa) : (dark ? 0x333333 : 0xf8f9fc), 5,
+          item == focus ? blue : (dark ? 0x4b4b4b : 0xd0d7e0));
+    p.text(i == 0 ? L"导出" : L"导入", r.x + slide, r.y + r.h / 2, r.w, 13.5f,
+           ink, false, true);
+  }
   p.box(x, l.about, w, l.row, 0xffffff, 8, 0xd6dde6);
   highlight(Author);
   highlight(GitHub);
