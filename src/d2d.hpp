@@ -8,8 +8,6 @@
 namespace d2d {
 inline ID2D1Factory *factory = nullptr;
 inline IDWriteFactory *dw = nullptr;
-inline ID2D1HwndRenderTarget *hwndRT = nullptr;
-inline ID2D1SolidColorBrush *hwndBrush = nullptr;
 inline ID2D1DCRenderTarget *dcRT = nullptr;
 inline ID2D1SolidColorBrush *dcBrush = nullptr;
 inline ID2D1StrokeStyle *strokeRound = nullptr;
@@ -46,7 +44,7 @@ inline bool init() {
       return false;
   }
   if (!dw) {
-    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,
+    if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_ISOLATED,
                                    __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown **>(&dw))))
       return false;
@@ -291,35 +289,13 @@ inline void drawArc(ID2D1RenderTarget *rt, ID2D1SolidColorBrush *br, float cx,
   geo->Release();
 }
 
-inline bool ensureHwnd(HWND hwnd, UINT w, UINT h) {
-  if (!init() || !w || !h)
-    return false;
-  if (hwndRT) {
-    auto sz = hwndRT->GetPixelSize();
-    if (sz.width != w || sz.height != h)
-      hwndRT->Resize(D2D1::SizeU(w, h));
-    return true;
-  }
-  D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-      D2D1_RENDER_TARGET_TYPE_DEFAULT,
-      D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
-      96.f, 96.f);
-  D2D1_HWND_RENDER_TARGET_PROPERTIES hprops =
-      D2D1::HwndRenderTargetProperties(hwnd, D2D1::SizeU(w, h),
-                                       D2D1_PRESENT_OPTIONS_NONE);
-  if (FAILED(factory->CreateHwndRenderTarget(props, hprops, &hwndRT)))
-    return false;
-  hwndRT->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
-  hwndRT->CreateSolidColorBrush(D2D1::ColorF(0, 0, 0, 1), &hwndBrush);
-  return hwndBrush != nullptr;
-}
-
+// One rebindable software target avoids retaining a GPU device in the tray.
 inline bool ensureDC(HDC dc, int w, int h) {
   if (!init() || !w || !h)
     return false;
   if (!dcRT) {
     D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
-        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1_RENDER_TARGET_TYPE_SOFTWARE,
         D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,
                           D2D1_ALPHA_MODE_PREMULTIPLIED),
         96.f, 96.f);
@@ -332,19 +308,7 @@ inline bool ensureDC(HDC dc, int w, int h) {
   return dcBrush && SUCCEEDED(dcRT->BindDC(dc, &rc));
 }
 
-inline void releaseLive() {
-  if (hwndBrush) {
-    hwndBrush->Release();
-    hwndBrush = nullptr;
-  }
-  if (hwndRT) {
-    hwndRT->Release();
-    hwndRT = nullptr;
-  }
-}
-
 inline void shutdown() {
-  releaseLive();
   if (dcBrush) {
     dcBrush->Release();
     dcBrush = nullptr;

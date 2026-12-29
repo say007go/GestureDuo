@@ -27,6 +27,8 @@ struct Layer {
   void hide() {
     if (wnd)
       ShowWindow(wnd, SW_HIDE);
+    if (dc)
+      scheduleGraphicsRelease();
     release();
   }
   void close() {

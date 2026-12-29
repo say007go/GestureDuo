@@ -8,12 +8,15 @@ POINT start{}, tip{}, center{};
 int current = -1;
 float radius = 300;
 wstring exe;
-void startAt(POINT pos, HWND target) {
+void arm(POINT pos) {
   tracking = true;
   active = cancelled = false;
   current = -1;
   start = tip = pos;
-  exe = process(target);
+}
+void prepare(const wstring &name) {
+  POINT pos = start;
+  exe = name;
   MONITORINFO info{sizeof(info)};
   GetMonitorInfoW(MonitorFromPoint(pos, MONITOR_DEFAULTTONEAREST), &info);
   auto r = info.rcMonitor;
@@ -23,6 +26,11 @@ void startAt(POINT pos, HWND target) {
   center = {clamp(pos.x, r.left + pad, r.right - 1 - pad),
             clamp(pos.y, r.top + pad, r.bottom - 1 - pad)};
   needCenter = hypot(pos.x - center.x, pos.y - center.y) > radius * .16;
+}
+// Explicit setup for standalone geometry and rendering tests.
+void startAt(POINT pos, HWND target) {
+  arm(pos);
+  prepare(process(target));
 }
 void dismiss() {
   tracking = active = queued = false;
@@ -74,6 +82,7 @@ void draw() {
   }
   {
     auto *rt = d2d::dcRT;
+    rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt->BeginDraw();
     rt->SetTransform(D2D1::Matrix3x2F::Identity());
     rt->Clear(D2D1::ColorF(0, 0, 0, 0));

@@ -102,7 +102,16 @@ void invalidateArea(int x, int y, int w, int h) {
 void discardUI() {
   surface.release();
   fonts.clear();
-  d2d::releaseLive();
-  if (!testing && !smoke)
+  d2d::shutdown();
+  if (!testing) {
+    HEAP_OPTIMIZE_RESOURCES_INFORMATION opt{HEAP_OPTIMIZE_RESOURCES_CURRENT_VERSION, 0};
+    HeapSetInformation(nullptr, HeapOptimizeResources, &opt, sizeof(opt));
     SetProcessWorkingSetSize(GetCurrentProcess(), (SIZE_T)-1, (SIZE_T)-1);
+  }
+}
+// Reuse graphics for a burst of gestures, release once when idle.
+constexpr UINT_PTR graphicsIdle = 67;
+void scheduleGraphicsRelease() {
+  if (!testing && win && (!IsWindowVisible(win) || IsIconic(win)))
+    SetTimer(win, graphicsIdle, 3000, nullptr);
 }

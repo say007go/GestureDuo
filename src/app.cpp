@@ -845,6 +845,7 @@ struct Pending {
   int wheel = 0;
   HWND initial = nullptr;
   int actionId = 0;
+  int sourceMode = mode;
 };
 vector<Pending> pending;
 bool held = false, rolled = false;
@@ -852,28 +853,59 @@ Stroke path;
 HWND origin, initialFocus;
 constexpr UINT RELEASED = WM_APP + 5, TRAY = WM_APP + 6;
 #include "radial.hpp"
-LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
-  auto pass = [&]() {
-    return testing ? LRESULT(0) : CallNextHookEx(hook, code, m, lp);
-  };
-  if (code < 0 || smoke || pickInput)
+// Scope the cache to one physical press. Never reuse an HWND across clicks.
+static wstring pressExe;
+static bool pressResolved;
+static const wstring &pressProcess() {
+  if (!pressResolved) {
+    pressExe = process(origin);
+    pressResolved = true;
+  }
+  return pressExe;
+}
+// Replay only: isolate target selection and never inject test clicks.
+static HWND replayTarget;
+static int replayClicks;
+void beginStroke(POINT pt, bool wheelMode) {
+  duo::Point p{double(pt.x), double(pt.y)};
+  if (!testing)
+    inkIndex = (inkIndex + 1 + GetTickCount() % 4) % 5;
+  held = true;
+  rolled = false;
+  path = {p};
+  if (wheelMode)
+    radialUI::arm(pt);
+}
+void replayRightClick() {
+  INPUT click[2] = {};
+  click[0].mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
+  click[1].mi.dwFlags = MOUSEEVENTF_RIGHTUP;
+  SendInput(2, click, sizeof(INPUT));
+}
+LRESULT gestureEvent(WPARAM m, const MSLLHOOKSTRUCT &info);
+// Legacy UI replay for hand-built geometry and ink test cases only.
+LRESULT replayGesture(WPARAM m, LPARAM lp) {
+  auto pass = [] { return LRESULT(0); };
+  if (!testing || pickInput)
     return pass();
   auto &info = *(MSLLHOOKSTRUCT *)lp;
   if (info.flags & LLMHF_INJECTED)
     return pass();
   if (m == WM_MOUSEMOVE && cornersConfigured)
     checkCorner(info.pt, held);
-  duo::Point p{double(info.pt.x), double(info.pt.y)};
   if (m == WM_RBUTTONDOWN) {
     KillTimer(win, focusTimer);
-    if (editing || mode && mode != 1 ||
-        mode == 1 && GetForegroundWindow() != win ||
-        mode != 1 && (paused || !mouseOn))
+    if (editing || (mode && mode != 1) ||
+        (mode == 1 && GetForegroundWindow() != win) ||
+        (mode != 1 && (paused || !mouseOn)))
       return pass();
     initialFocus = GetForegroundWindow();
     origin = mode ? initialFocus
-                  : mouseTarget(WindowFromPoint(info.pt), initialFocus);
-    if (!origin || (!mode && includes(exclude, process(origin))))
+                  : mouseTarget(testing && replayTarget ? replayTarget
+                                                       : WindowFromPoint(info.pt),
+                                initialFocus);
+    pressResolved = false;
+    if (!origin || (!mode && !exclude.empty() && includes(exclude, pressProcess())))
       return pass();
     if (!mode && origin == win && (cornerPage || prefs::open))
       return pass();
@@ -883,16 +915,17 @@ LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
       if (local.y < 94 * scale || local.y > ybottom() * scale)
         return pass();
     }
-    if (!testing)
-      inkIndex = (inkIndex + 1 + GetTickCount() % 4) % 5;
-    held = true;
-    rolled = false;
-    path = {p};
-    if (radial && !mode)
-      radialUI::startAt(info.pt, origin);
+    beginStroke(info.pt, radial && !mode);
     return 1;
   }
+  return gestureEvent(m, info);
+}
+LRESULT gestureEvent(WPARAM m, const MSLLHOOKSTRUCT &info) {
+  auto pass = [] { return LRESULT(0); };
+  duo::Point p{double(info.pt.x), double(info.pt.y)};
   static bool middle = false;
+  if (m == WM_RBUTTONUP)
+    middle = false;
   static POINT press{};
   static DWORD stamp = 0;
   if (m == WM_MBUTTONUP && middle) {
@@ -916,7 +949,7 @@ LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
     PostMessageW(win, INK_UPDATE, 0, 0);
     int direction = wheelCode(m, short(HIWORD(info.mouseData)));
     if (!direction ||
-        (mode != 1 && (mode || wheelAction(direction, process(origin)) < 0)))
+        (mode != 1 && (mode || wheelAction(direction, pressProcess()) < 0)))
       return pass();
     if (direction == 3) {
       middle = true;
@@ -932,8 +965,11 @@ LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
     return pass();
   if (radialUI::tracking) {
     using namespace radialUI;
-    if (!active && hypot(info.pt.x - start.x, info.pt.y - start.y) >= 5 * scale)
+    if (!active && hypot(info.pt.x - start.x, info.pt.y - start.y) >= 5 * scale) {
+      if (!cancelled)
+        prepare(pressProcess());
       active = true;
+    }
     if (active) {
       if (cancelled) {
         if (m == WM_MOUSEMOVE)
@@ -958,7 +994,8 @@ LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
     if (m == WM_MOUSEMOVE)
       return pass();
     tracking = false;
-    path = {p};
+    // Still inside the scaled wheel threshold, even at high DPI.
+    path.front() = p;
   }
   const auto oldSize = path.size();
   if (path.size() < 2048 &&
@@ -971,17 +1008,17 @@ LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
     return pass();
   }
   held = false;
-  PostMessageW(win, INK_UPDATE, 0, 0);
+  // A stationary click never queued ink. Only clean up actual drawing.
+  if (path.size() > 1 || inkQueued || inkLayer.dc)
+    PostMessageW(win, INK_UPDATE, 0, 0);
   if (!rolled && path.size() > 1) {
     pending.push_back({origin, std::move(path), 0, initialFocus});
     PostMessageW(win, RELEASED, 0, 0);
   } else if (!rolled && !mode && origin == win) {
     PostMessageW(win, WM_APP + 7, 0, 0);
   } else if (!rolled && !mode) {
-    INPUT click[2] = {};
-    click[0].mi.dwFlags = MOUSEEVENTF_RIGHTDOWN;
-    click[1].mi.dwFlags = MOUSEEVENTF_RIGHTUP;
-    SendInput(2, click, sizeof(INPUT));
+    if (testing)
+      ++replayClicks;
   }
   return 1;
 }
@@ -997,8 +1034,12 @@ void paintInk() {
     inkLayer.hide();
 }
 void drain() {
-  for (auto &p : pending) {
-    if (!targetValid(p.target, p.initial))
+  // Executing an action can pump messages. Keep reentrant input in its
+  // own batch, and never reinterpret a recording as a live command.
+  vector<Pending> batch;
+  batch.swap(pending);
+  for (auto &p : batch) {
+    if (mode != p.sourceMode || !targetValid(p.target, p.initial))
       continue;
     if (mode == 1) {
       if (p.wheel)
@@ -1010,7 +1051,6 @@ void drain() {
     } else if (mouseOn)
       fire(p.target, true, {p.stroke}, p.wheel, p.actionId);
   }
-  pending.clear();
 }
 bool trayMenu = false;
 int menu(vector<wstring> options) {
@@ -1740,32 +1780,24 @@ void render(HDC dc, bool snapshot = false) {
   GetClientRect(win, &r);
   if (!r.right || !r.bottom)
     return;
-    if (!snapshot) {
-      if (!d2d::ensureHwnd(win, UINT(r.right), UINT(r.bottom)))
-        return;
-      auto *rt = d2d::hwndRT;
-      rt->BeginDraw();
-      Canvas{rt, d2d::hwndBrush, 0, INT_MAX, 0, false}.paint();
-      HRESULT hr = rt->EndDraw();
-      if (hr == D2DERR_RECREATE_TARGET) {
-        d2d::releaseLive();
-        InvalidateRect(win, nullptr, FALSE);
-      }
-      surface.full = false;
-      surface.patches.clear();
-      return;
-    }
-    if (!surface.prepare(dc, r.right, r.bottom))
-      return;
-    HDC mem = surface.dc;
-    auto bmp = surface.bitmap;
-    auto old = surface.previous;
-    if (d2d::ensureDC(mem, r.right, r.bottom)) {
-      auto *rt = d2d::dcRT;
-      rt->BeginDraw();
-      Canvas{rt, d2d::dcBrush, 0, INT_MAX, 0, true}.paint();
-      rt->EndDraw();
-    }
+  if (!surface.prepare(dc, r.right, r.bottom))
+    return;
+  HDC mem = surface.dc;
+  auto bmp = surface.bitmap;
+  auto old = surface.previous;
+  if (!d2d::ensureDC(mem, r.right, r.bottom))
+    return;
+  auto *rt = d2d::dcRT;
+  rt->SetTextAntialiasMode(snapshot ? D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE
+                                    : D2D1_TEXT_ANTIALIAS_MODE_CLEARTYPE);
+  rt->BeginDraw();
+  rt->SetTransform(D2D1::Matrix3x2F::Identity());
+  Canvas{rt, d2d::dcBrush, 0, INT_MAX, 0, snapshot}.paint();
+  if (FAILED(rt->EndDraw())) {
+    d2d::shutdown();
+    InvalidateRect(win, nullptr, FALSE);
+    return;
+  }
   surface.full = false;
   surface.patches.clear();
   BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
@@ -1825,7 +1857,17 @@ void render(HDC dc, bool snapshot = false) {
     SelectObject(mem, bmp);
   }
 }
+#include "pointer_input.hpp"
 LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
+  pointerInput::Sync sync{m};
+  if (m == pointerInput::wake) {
+    pointerInput::consume();
+    return 0;
+  }
+  if (m == pointerInput::cancelFocus) {
+    KillTimer(win, focusTimer);
+    return 0;
+  }
   if (m == WM_MEASUREITEM && !a) {
     auto mi = (MEASUREITEMSTRUCT *)l;
     if (mi->CtlType == ODT_MENU && mi->itemData) {
@@ -2002,7 +2044,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
   if (m == WM_PAINT) {
     PAINTSTRUCT ps;
     auto dc = BeginPaint(w, &ps);
-    if (win && !IsIconic(win))
+    if (win && IsWindowVisible(win) && !IsIconic(win))
       render(dc);
     EndPaint(w, &ps);
     return 0;
@@ -2060,6 +2102,15 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     return 0;
   }
   if (m == WM_TIMER) {
+    if (a == graphicsIdle) {
+      KillTimer(w, graphicsIdle);
+      if ((!IsWindowVisible(w) || IsIconic(w)) && !radialUI::layer.dc &&
+          !inkLayer.dc && !noticeLayer.dc && !radialUI::tracking)
+        discardUI();
+      else if (radialUI::tracking)
+        scheduleGraphicsRelease();
+      return 0;
+    }
     if (a == animTimer) {
       uiAnim.tick();
       return 0;
@@ -2170,7 +2221,7 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     return 0;
   static int remainder = 0, scrollGrab = -1;
   if (m == WM_LBUTTONDOWN && !mode && !wheelPage &&
-      GET_X_LPARAM(l) / scale >= W - 24 && visible.size() > countRows() &&
+      GET_X_LPARAM(l) / scale >= W - 24 && int(visible.size()) > countRows() &&
       GET_Y_LPARAM(l) / scale >= 126 && GET_Y_LPARAM(l) / scale <= ybottom()) {
     int pos = GET_Y_LPARAM(l) / scale - 126;
     float step = (ybottom() - 126.f) / visible.size();
@@ -2324,16 +2375,15 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
   }
   if (m == WM_DESTROY) {
     discardUI();
-    d2d::shutdown();
     if (pickWindow)
       DestroyWindow(pickWindow);
     if (inputBrush)
       DeleteObject(inputBrush);
-    if (hook)
-      UnhookWindowsHookEx(hook);
+    pointerInput::stop();
     radialUI::layer.close();
     inkLayer.close();
     noticeLayer.close();
+    KillTimer(win, graphicsIdle);
     if (!testing)
       Shell_NotifyIconW(NIM_DELETE, &tray);
     PostQuitMessage(0);
@@ -2764,6 +2814,89 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
         fclose(report);
       }
     }
+    {
+      replayTarget = CreateWindowW(L"STATIC", L"", WS_OVERLAPPEDWINDOW,
+                                   -30000, -30000, 260, 120, nullptr, nullptr, h, nullptr);
+      if (!replayTarget) return 401;
+      ShowWindow(replayTarget, SW_SHOWNOACTIVATE);
+      auto savedExclude = exclude;
+      bool savedRadial = radial;
+      MSLLHOOKSTRUCT ev{};
+      ev.pt = {100, 100};
+      auto fire = [&](WPARAM m) { return replayGesture(m, LPARAM(&ev)); };
+      exclude = process(replayTarget);
+      if (fire(WM_RBUTTONDOWN) || held) return 402;
+      exclude = L"Photoshop.exe";
+      LARGE_INTEGER freq, a, b, c;
+      QueryPerformanceFrequency(&freq);
+      auto log = fopen("click-times.csv", "w");
+      if (!log) return 403;
+      fprintf(log, "radial,down_us,up_us\n");
+      for (bool wheelMode : {false, true}) {
+        radial = wheelMode;
+        for (int i = 0; i < 2000; ++i) {
+          int before = replayClicks;
+          QueryPerformanceCounter(&a);
+          auto down = fire(WM_RBUTTONDOWN);
+          QueryPerformanceCounter(&b);
+          auto up = fire(WM_RBUTTONUP);
+          QueryPerformanceCounter(&c);
+          if (!down || !up || held || radialUI::tracking || !pending.empty() ||
+              replayClicks != before + 1) return 404;
+          fprintf(log, "%d,%.3f,%.3f\n", int(radial),
+                  (b.QuadPart-a.QuadPart)*1e6/freq.QuadPart,
+                  (c.QuadPart-b.QuadPart)*1e6/freq.QuadPart);
+          MSG msg;
+          while (PeekMessageW(&msg, win, INK_UPDATE, INK_UPDATE, PM_REMOVE))
+            DispatchMessageW(&msg);
+        }
+      }
+      fclose(log);
+      // A fresh press must not inherit the previous executable or geometry.
+      exclude.clear();
+      radial = true;
+      radialUI::radius = -1;
+      int before = replayClicks;
+      if (!fire(WM_RBUTTONDOWN) || pressResolved || !radialUI::tracking)
+        return 405;
+      ev.pt.x++;
+      fire(WM_MOUSEMOVE);
+      fire(WM_RBUTTONUP);
+      if (pressResolved || radialUI::radius != -1 || replayClicks != before + 1)
+        return 406;
+      fire(WM_RBUTTONDOWN);
+      ev.pt.x += 100;
+      fire(WM_MOUSEMOVE);
+      if (!pressResolved || !radialUI::active || radialUI::radius <= 0 ||
+          radialUI::exe != process(replayTarget)) return 407;
+      radialUI::cancelled = true;
+      fire(WM_RBUTTONUP);
+      if (held || !pending.empty() || replayClicks != before + 1) return 408;
+      radialUI::dismiss();
+      fire(WM_RBUTTONDOWN);
+      ev.mouseData = DWORD(WHEEL_DELTA) << 16;
+      fire(WM_MOUSEWHEEL);
+      if (!rolled || radialUI::tracking) return 409;
+      fire(WM_RBUTTONUP);
+      if (held || replayClicks != before + 1) return 410;
+      pending.clear();
+      rolled = false;
+      radial = savedRadial;
+      exclude = savedExclude;
+      if (auto error = pointerInput::stress(replayTarget))
+        return error;
+      bool wasDirty = dirty;
+      dirty = false;
+      pending.push_back({replayTarget, {}, 1, GetForegroundWindow()});
+      mode = 1;
+      drain();
+      mode = 0;
+      if (dirty || !pending.empty())
+        return 442;
+      dirty = wasDirty;
+      DestroyWindow(replayTarget);
+      replayTarget = nullptr;
+    }
     // Feed synthetic moves to the hook handler without injecting system input.
     auto pumpInk = []() {
       MSG update{};
@@ -2773,7 +2906,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
     auto moveTest = [](WPARAM event, int x, int y) {
       MSLLHOOKSTRUCT info{};
       info.pt = {x, y};
-      mouseHook(HC_ACTION, event, LPARAM(&info));
+      replayGesture(event, LPARAM(&info));
     };
     if (auto shell = GetShellWindow()) {
       // Exercise the real hit test with a visible desktop point, when
@@ -3426,6 +3559,17 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
     goPage(false);
     openCorners();
     render(big, true);
+    // A hidden window must release both drawing paths and recreate them
+    // on a subsequent live paint, including at high DPI.
+    for (int cycle = 0; cycle < 3; ++cycle) {
+      SendMessageW(win, WM_TIMER, graphicsIdle, 0);
+      if (surface.dc || d2d::dcRT || d2d::dcBrush || d2d::factory ||
+          d2d::dw || !d2d::formats.empty() || d2d::iconsReady)
+        return 440;
+      render(big);
+      if (!surface.dc || !d2d::dcRT || !d2d::dw || d2d::formats.empty())
+        return 441;
+    }
     ReleaseDC(win, big);
     SendMessageW(searchBox, WM_SETFONT, WPARAM(font), 0);
     DeleteObject(large);
@@ -3448,20 +3592,21 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
     padOn = false;
     message = L"触控板注册失败";
   }
-  hook = SetWindowsHookExW(WH_MOUSE_LL, mouseHook, h, 0);
-  if (!hook) {
+  if (!pointerInput::start(h)) {
     mouseOn = false;
     message = L"鼠标监听失败";
   }
   if (smoke) {
-    bool ok = message.empty() && hook && inkLayer.wnd && noticeLayer.wnd &&
+    bool ok = pointerInput::threadId != GetCurrentThreadId() && message.empty() && hook && inkLayer.wnd && noticeLayer.wnd &&
               tray.hIcon;
     if (!ok || !hiddenTest) {
       DestroyWindow(win);
       return ok ? 0 : 41;
     }
-    if (!SetTimer(win, 22, 350, nullptr))
+    if (!SetTimer(win, 22, 350, nullptr)) {
+      DestroyWindow(win);
       return 42;
+    }
   }
   if (!background) {
     ShowWindow(win, show);
@@ -3471,11 +3616,14 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
   }
   MSG msg;
   while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-    if (key(msg))
+    if (key(msg)) {
+      pointerInput::publish();
       continue;
+    }
     TranslateMessage(&msg);
     DispatchMessageW(&msg);
   }
+  pointerInput::stop();
   DeleteObject(font);
   GdiplusShutdown(token);
   return 0;
