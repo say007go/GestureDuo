@@ -63,7 +63,7 @@ void draw() {
     layer.hide();
     return;
   }
-  int size = int(ceil(.71 * radius)) + 10, w = size * 2;
+  int size = int(ceil(.71 * radius)) + 16, w = size * 2;
   if (!layer.prepare(w, w)) {
     cancelled = true;
     return;
@@ -83,19 +83,31 @@ void draw() {
     dial(painter,
          {size / unit, size / unit, 302, needCenter ? -2 : current, true, exe,
           (tip.x - center.x) / unit, (tip.y - center.y) / unit});
-    rt->EndDraw();
+    HRESULT hr = rt->EndDraw();
+    if (hr == D2DERR_RECREATE_TARGET) {
+      if (d2d::dcBrush) {
+        d2d::dcBrush->Release();
+        d2d::dcBrush = nullptr;
+      }
+      if (d2d::dcRT) {
+        d2d::dcRT->Release();
+        d2d::dcRT = nullptr;
+      }
+      cancelled = true;
+      layer.hide();
+      return;
+    }
   }
   if (!layer.show(center.x - size, center.y - size, w, w,
                   dark ? L"radial-dark.png" : L"radial.png"))
     cancelled = true;
 }
 void poll() {
-  if (!tracking) {
-    KillTimer(win, tick);
+  if (!tracking || !held) {
+    dismiss();
     return;
   }
-  if ((!testing && ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) ||
-                    !(GetAsyncKeyState(VK_RBUTTON) & 0x8000))) ||
+  if ((!testing && (GetAsyncKeyState(VK_ESCAPE) & 0x8000)) ||
       !targetValid(origin, initialFocus)) {
     cancelled = true;
     layer.hide();

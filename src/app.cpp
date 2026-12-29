@@ -17,6 +17,12 @@ bool paused = false, testing = false, editing = false, dirty = false;
 wstring message;
 Action draft;
 vector<int> visible;
+namespace rowDrag {
+constexpr UINT_PTR scrollTimer = 44;
+int from = -1, target = -1;
+bool active = false;
+POINT start{}, pt{};
+} // namespace rowDrag
 int W = 900, H = 660;
 int countRows() { return max(1, (H - 182) / 50); }
 int rowHeight() { return (H - 182) / countRows(); }
@@ -420,15 +426,18 @@ struct Canvas {
         if (!intersects(y - rh / 2 - 2, rh + 4))
           continue;
         auto &d = rows[id];
-        if (id == selected || id == hover)
+        bool isDragged = rowDrag::active && id == rowDrag::from;
+        if (isDragged)
+          box(25, y - rh / 2, W - 50, rh - 1, dark ? 0x262b32 : 0xf2f5f9, 5);
+        else if (id == selected || id == hover)
           box(25, y - rh / 2, W - 50, rh - 1,
               id == selected ? 0xe3efff : 0xf4f8fd, 5);
         box(26, y - rh / 2, W - 52, 1, 0xe1e6ec, 0);
-        if (id == selected)
+        if (id == selected && !isDragged)
           box(25, y - 14, 3, 28, blue, 1.5);
-        if (id == hover && hoverIcon)
+        if (!rowDrag::active && id == hover && hoverIcon)
           box(col(0) - 9, y - 18, 36, 36, dark ? 0x3d3d3d : 0xffffff, 6, blue);
-        else if (id == hover && hotCell >= 0) {
+        else if (!rowDrag::active && id == hover && hotCell >= 0) {
           auto [l, r] = cellBounds(hotCell);
           int bh = min(38, rh - 10);
           box(float(l), float(y - bh / 2), float(r - l), float(bh),
@@ -438,9 +447,9 @@ struct Canvas {
           icon(0xe769, col(0) + 9, y, muted);
         else
           glyph(glyphFor(d), col(0) + 9, y, 20,
-                id == selected ? blue : muted);
+                !isDragged && id == selected ? blue : muted);
         text(nameFor(d), col(0) + 31, y, col(1) - col(0) - 80, 15,
-             d.enabled ? ink : muted);
+             d.enabled && !isDragged ? ink : muted);
         if (d.wheel())
           text(wheelLabel(d.wheel()), col(1) - 43, y, 86, 14, blue, false,
                true);
@@ -478,7 +487,25 @@ struct Canvas {
         }
         icon(0xe712, col(4), y, muted);
       }
+      if (rowDrag::active && rowDrag::target >= 0 &&
+          rowDrag::target != rowDrag::from &&
+          rowDrag::target != rowDrag::from + 1) {
+        float lineY = clamp(126.f + rowDrag::target * rh - curScroll, 127.f,
+                            float(end - 2));
+        box(32.f, lineY - 1.25f, float(W - 64), 2.5f, blue, 1.25f);
+        dot(32.f, lineY, 4.f, blue);
+      }
       rt->PopAxisAlignedClip();
+      if (rowDrag::active && rowDrag::from >= 0 &&
+          rowDrag::from < int(rows.size())) {
+        auto &d = rows[rowDrag::from];
+        float pw = 176.f, ph = 36.f;
+        float px = clamp(rowDrag::pt.x - pw * .35f, 28.f, float(W) - pw - 28.f);
+        float py = clamp(rowDrag::pt.y - ph * .5f, 88.f, float(end) - ph - 4.f);
+        box(px, py, pw, ph, dark ? 0x1c354c : 0xe8f3ff, 7, blue);
+        glyph(glyphFor(d), px + 20.f, py + ph * .5f, 17.f, blue);
+        text(nameFor(d), px + 36.f, py + ph * .5f, pw - 46.f, 13.5f, blue);
+      }
       if (visible.empty())
         text(content(searchBox).empty()
                  ? L"还没有动作，点击「新建动作」开始设置"
@@ -908,10 +935,15 @@ LRESULT CALLBACK mouseHook(int code, WPARAM m, LPARAM lp) {
     if (!active && hypot(info.pt.x - start.x, info.pt.y - start.y) >= 5 * scale)
       active = true;
     if (active) {
-      current = radialUI::select(info.pt);
-      if (m == WM_MOUSEMOVE) {
-        radialUI::queue();
-        return pass();
+      if (cancelled) {
+        if (m == WM_MOUSEMOVE)
+          return pass();
+      } else {
+        current = radialUI::select(info.pt);
+        if (m == WM_MOUSEMOVE) {
+          radialUI::queue();
+          return pass();
+        }
       }
       held = false;
       tracking = false;
@@ -1516,6 +1548,56 @@ int hit(int x, int y) {
              ? visible[j]
              : -1;
 }
+namespace rowDrag {
+bool canReorder() {
+  return !mode && !wheelPage && !cornerPage && !prefs::open &&
+         visible.size() == rows.size() && rows.size() > 1;
+}
+int gapAt(int y) {
+  const int rh = rowHeight();
+  int gap = int(roundf((y - 126.f + uiAnim.scrollY) / max(1, rh)));
+  return clamp(gap, 0, int(rows.size()));
+}
+void cancel() {
+  if (from < 0)
+    return;
+  from = target = -1;
+  active = false;
+  if (win)
+    KillTimer(win, scrollTimer);
+  if (GetCapture() == win)
+    ReleaseCapture();
+  redraw();
+}
+void moveRow(int src, int dst) {
+  if (src < 0 || src >= int(rows.size()) || dst < 0 || dst > int(rows.size()))
+    return;
+  if (dst == src || dst == src + 1)
+    return;
+  Action item = std::move(rows[src]);
+  rows.erase(rows.begin() + src);
+  int pos = dst > src ? dst - 1 : dst;
+  rows.insert(rows.begin() + pos, std::move(item));
+  selected = pos;
+  persist();
+}
+void autoScroll() {
+  if (!active || from < 0) {
+    if (win)
+      KillTimer(win, scrollTimer);
+    return;
+  }
+  int end = ybottom();
+  int maxOff = max(0, int(visible.size()) - countRows());
+  int dir = pt.y < 148 ? -1 : pt.y > end - 22 ? 1 : 0;
+  if (!dir || (dir < 0 && offset <= 0) || (dir > 0 && offset >= maxOff))
+    return;
+  offset = clamp(offset + dir, 0, maxOff);
+  uiAnim.scrollY = float(offset * rowHeight());
+  target = gapAt(pt.y);
+  redraw();
+}
+} // namespace rowDrag
 void click(int x, int y, bool right) {
   if (mode == iconMode) {
     iconClick(x, y);
@@ -1784,10 +1866,17 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
       radialUI::dismiss();
       return 0;
     }
+    if (radialUI::cancelled) {
+      radialUI::queued = false;
+      radialUI::layer.hide();
+      KillTimer(w, radialUI::tick);
+      return 0;
+    }
     if (!radialUI::layer.dc) {
+      KillTimer(win, 2);
       noticeLayer.hide();
       radialUI::draw();
-      if (!SetTimer(w, radialUI::tick, 16, nullptr)) {
+      if (!radialUI::cancelled && !SetTimer(w, radialUI::tick, 16, nullptr)) {
         radialUI::cancelled = true;
         radialUI::layer.hide();
       }
@@ -1987,6 +2076,10 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
       radialUI::poll();
       return 0;
     }
+    if (a == rowDrag::scrollTimer) {
+      rowDrag::autoScroll();
+      return 0;
+    }
     if (a == 21) {
       if (Shell_NotifyIconW(NIM_ADD, &tray) ||
           Shell_NotifyIconW(NIM_MODIFY, &tray))
@@ -2090,8 +2183,11 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     SetCapture(w);
     return 0;
   }
-  if (m == WM_CAPTURECHANGED)
+  if (m == WM_CAPTURECHANGED) {
     scrollGrab = -1;
+    if (rowDrag::from >= 0)
+      rowDrag::cancel();
+  }
   if (scrollGrab >= 0 && m == WM_LBUTTONUP) {
     scrollGrab = -1;
     ReleaseCapture();
@@ -2101,6 +2197,51 @@ LRESULT CALLBACK proc(HWND w, UINT m, WPARAM a, LPARAM l) {
     offset = round((GET_Y_LPARAM(l) / scale - 126 - scrollGrab) *
                    visible.size() / (ybottom() - 126.f));
     refresh();
+    return 0;
+  }
+  if (m == WM_LBUTTONDOWN && rowDrag::canReorder()) {
+    int x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    int i = hit(x, y);
+    if (i >= 0) {
+      rowDrag::from = i;
+      rowDrag::target = i;
+      rowDrag::start = rowDrag::pt = {x, y};
+      rowDrag::active = false;
+      SetCapture(w);
+      return 0;
+    }
+  }
+  if (rowDrag::from >= 0 && m == WM_MOUSEMOVE) {
+    int x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    rowDrag::pt = {x, y};
+    if (!rowDrag::active &&
+        hypot(x - rowDrag::start.x, y - rowDrag::start.y) >= 6) {
+      rowDrag::active = true;
+      hover = hotCell = -1;
+      hoverIcon = false;
+      SetTimer(w, rowDrag::scrollTimer, 45, nullptr);
+    }
+    if (rowDrag::active) {
+      rowDrag::target = rowDrag::gapAt(y);
+      redraw();
+    }
+    return 0;
+  }
+  if (rowDrag::from >= 0 && m == WM_LBUTTONUP) {
+    int x = GET_X_LPARAM(l) / scale, y = GET_Y_LPARAM(l) / scale;
+    int from = rowDrag::from, target = rowDrag::target;
+    bool moved = rowDrag::active;
+    rowDrag::from = rowDrag::target = -1;
+    rowDrag::active = false;
+    KillTimer(w, rowDrag::scrollTimer);
+    if (GetCapture() == w)
+      ReleaseCapture();
+    if (!moved)
+      click(x, y, false);
+    else {
+      rowDrag::moveRow(from, target);
+      redraw();
+    }
     return 0;
   }
   if (m == WM_MOUSEWHEEL && !mode) {
@@ -2211,6 +2352,10 @@ bool key(MSG &msg) {
   if (radialUI::tracking && k == VK_ESCAPE) {
     radialUI::cancelled = true;
     radialUI::layer.hide();
+    return true;
+  }
+  if (rowDrag::from >= 0 && k == VK_ESCAPE) {
+    rowDrag::cancel();
     return true;
   }
   if (prefs::open && !mode) {
@@ -2859,6 +3004,7 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
       path = {{double(center.x), double(center.y)}};
       moveTest(WM_MOUSEMOVE, center.x + 196, center.y + 196);
       radialUI::draw();
+      radialUI::poll();
       if (radialUI::current != 19 || radialUI::cancelled || !radialUI::layer.dc)
         return 318;
       moveTest(WM_RBUTTONUP, center.x + 196, center.y + 196);
@@ -2880,6 +3026,17 @@ int WINAPI wWinMain(HINSTANCE h, HINSTANCE, PWSTR args, int show) {
         radialUI::dismiss();
       }
       radial = false;
+    }
+    {
+      int id0 = rows[0].id, id1 = rows[1].id, id2 = rows[2].id;
+      auto savedSlots = slots;
+      rowDrag::moveRow(0, 3);
+      if (rows[0].id != id1 || rows[1].id != id2 || rows[2].id != id0 ||
+          slots != savedSlots)
+        return 357;
+      rowDrag::moveRow(2, 0);
+      if (rows[0].id != id0 || rows[1].id != id1 || rows[2].id != id2)
+        return 358;
     }
     load(base);
     for (auto &item : rows)

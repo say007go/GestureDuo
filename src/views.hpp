@@ -17,9 +17,107 @@ template <class C> void dial(C &c, const DialVisual &v) {
   auto arcPt = [&](float t, float r) {
     return D2D1::Point2F(x + cosf(t) * r * R, y + sinf(t) * r * R);
   };
-  uint32_t ruleCol = dark ? 0xff465360 : 0xffd6dfe9;
-  br->SetColor(d2d::argb(dark ? 0xf9292e35 : 0xf9ffffff));
+  uint32_t ruleCol = v.live ? (dark ? 0x24ffffff : 0x20162438)
+                            : (dark ? 0xff465360 : 0xffd6dfe9);
+  if (v.live) {
+    float sr = outer * R + 12.f;
+    float edge = (outer * R) / sr;
+    D2D1_GRADIENT_STOP sstops[3] = {
+        {edge * .96f, d2d::argb(dark ? 0x42000000 : 0x26000000)},
+        {edge + (1.f - edge) * .45f,
+         d2d::argb(dark ? 0x16000000 : 0x0c000000)},
+        {1.0f, d2d::argb(0x00000000)},
+    };
+    ID2D1GradientStopCollection *scol = nullptr;
+    if (SUCCEEDED(rt->CreateGradientStopCollection(sstops, 3, &scol))) {
+      ID2D1RadialGradientBrush *shadow = nullptr;
+      if (SUCCEEDED(rt->CreateRadialGradientBrush(
+              D2D1::RadialGradientBrushProperties(D2D1::Point2F(x, y + 2.f),
+                                                  D2D1::Point2F(0, 0), sr, sr),
+              scol, &shadow))) {
+        rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x, y + 2.f), sr, sr),
+                        shadow);
+        shadow->Release();
+      }
+      scol->Release();
+    }
+  }
+  br->SetColor(d2d::argb(v.live ? (dark ? 0xbc181d24 : 0xd2f5f8fc)
+                                : (dark ? 0xf9292e35 : 0xf9ffffff)));
   rt->FillEllipse(ellipse(outer), br);
+  if (v.live) {
+    D2D1_GRADIENT_STOP stops[3] = {
+        {0.0f, d2d::argb(dark ? 0x1effffff : 0x78ffffff)},
+        {0.46f, d2d::argb(dark ? 0x06ffffff : 0x1effffff)},
+        {1.0f, d2d::argb(dark ? 0x00ffffff : 0x06ffffff)},
+    };
+    ID2D1GradientStopCollection *col = nullptr;
+    if (SUCCEEDED(rt->CreateGradientStopCollection(stops, 3, &col))) {
+      ID2D1LinearGradientBrush *sheen = nullptr;
+      if (SUCCEEDED(rt->CreateLinearGradientBrush(
+              D2D1::LinearGradientBrushProperties(
+                  D2D1::Point2F(x - outer * R * .7f, y - outer * R),
+                  D2D1::Point2F(x + outer * R * .7f, y + outer * R)),
+              col, &sheen))) {
+        rt->FillEllipse(ellipse(outer), sheen);
+        sheen->Release();
+      }
+      col->Release();
+    }
+  }
+  for (int n = 0; n < (v.live ? 16 : 24); n++) {
+    int band = n / 8, dir = n % 8;
+    float angle = dir * 45.f - 90.f;
+    float r0 = bounds[band], r1 = bounds[band + 1];
+    bool selected = n == v.slot;
+    if (selected || band == 2) {
+      d2d::fillSector(rt, br, x, y, r0 * R, r1 * R, angle - 22.5f, 45.f,
+                      selected
+                          ? (v.live ? (dark ? 0x801a669e : 0x99c4e4ff)
+                                    : (dark ? 0xff164e76 : 0xffd3eaff))
+                          : (dark ? 0xff232e39 : 0xffedf4ff));
+    }
+    br->SetColor(d2d::argb(ruleCol));
+    rt->DrawLine(arcPt((angle - 22.5f) * pi / 180, r0),
+                 arcPt((angle - 22.5f) * pi / 180, r1), br, 1.f);
+  }
+  for (int k = 1; k <= (v.live ? 2 : 3); k++) {
+    if (v.live && k == 2) {
+      if (!dark) {
+        br->SetColor(d2d::argb(0xc8ffffff));
+        rt->DrawEllipse(
+            D2D1::Ellipse(D2D1::Point2F(x, y), bounds[k] * R - 1.f,
+                          bounds[k] * R - 1.f),
+            br, 1.f);
+      }
+      br->SetColor(d2d::argb(dark ? 0x48ffffff : 0x26162438));
+      rt->DrawEllipse(ellipse(bounds[k]), br, 1.1f);
+    } else {
+      br->SetColor(
+          d2d::argb(k == 3 ? (dark ? 0xff899bb0 : 0xff93aac5) : ruleCol));
+      rt->DrawEllipse(ellipse(bounds[k]), br, 1.f,
+                      k == 3 ? d2d::strokeDash : nullptr);
+    }
+  }
+  if (v.live && hypot(v.dx, v.dy) > R * .16) {
+    float length = hypot(v.dx, v.dy);
+    float dx = v.dx / length, dy = v.dy / length;
+    float from = .16f * R, to = min(outer * R, length);
+    if (to > from) {
+      br->SetColor(d2d::argb(0xc8000000u | uint32_t(blue)));
+      rt->DrawLine(D2D1::Point2F(x + dx * from, y + dy * from),
+                   D2D1::Point2F(x + dx * to, y + dy * to), br, 2.f,
+                   d2d::strokeRound);
+      br->SetColor(d2d::argb(0x40000000u | uint32_t(blue)));
+      rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + dx * to, y + dy * to),
+                                    5.5f, 5.5f),
+                      br);
+      br->SetColor(d2d::rgb(blue));
+      rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(x + dx * to, y + dy * to),
+                                    2.8f, 2.8f),
+                      br);
+    }
+  }
   for (int n = 0; n < (v.live ? 16 : 24); n++) {
     int band = n / 8, dir = n % 8;
     float angle = dir * 45.f - 90.f;
@@ -29,14 +127,6 @@ template <class C> void dial(C &c, const DialVisual &v) {
     bool disabled =
         i >= 0 && (!rows[i].enabled || (v.live && !rows[i].scope.empty() &&
                                         !includes(rows[i].scope, v.exe)));
-    if (selected || band == 2) {
-      d2d::fillSector(rt, br, x, y, r0 * R, r1 * R, angle - 22.5f, 45.f,
-                      selected ? (dark ? 0xff164e76 : 0xffd3eaff)
-                               : (dark ? 0xff232e39 : 0xffedf4ff));
-    }
-    br->SetColor(d2d::argb(ruleCol));
-    rt->DrawLine(arcPt((angle - 22.5f) * pi / 180, r0),
-                 arcPt((angle - 22.5f) * pi / 180, r1), br, 1.f);
     auto pos = arcPt(angle * pi / 180, (r0 + r1) * .5f);
     if (i < 0) {
       if (!v.live)
@@ -45,8 +135,11 @@ template <class C> void dial(C &c, const DialVisual &v) {
     }
     auto &a = rows[i];
     int color = disabled ? 0x8895a4 : selected ? blue : ink;
-    float size = clamp(R * .083f, 14.f, 24.f);
-    c.glyph(glyphFor(a), pos.x, pos.y - (R < 192 ? 0 : 9), size, color);
+    float size = v.live ? clamp(R * .058f, 12.f, 17.5f)
+                        : clamp(R * .076f, 14.f, 21.f);
+    float dyIcon = R < 192 ? 0.f : (v.live ? 7.5f : 9.f);
+    float dyText = v.live ? 9.5f : 10.f;
+    c.glyph(glyphFor(a), pos.x, pos.y - dyIcon, size, color);
     if (R >= 192) {
       wstring name = nameFor(a);
       if (name == L"最大化或还原")
@@ -64,48 +157,32 @@ template <class C> void dial(C &c, const DialVisual &v) {
       float width = (band == 0 ? .236f : (dir % 2 ? .355f : .29f)) * R;
       if (band > 0 && dir % 2 && name.size() >= 5)
         pos.x += (dir < 4 ? 1 : -1) * R * .022f;
-      c.text(name, pos.x - width / 2, pos.y + 10, width,
-             clamp(width / max(1.f, float(name.size()) + 0.5f), 12.f, 14.f),
-             color, false, true);
+      float fontSize =
+          v.live ? clamp(width / max(1.f, float(name.size()) + 0.8f), 10.5f,
+                         11.5f)
+                 : clamp(width / max(1.f, float(name.size()) + 0.6f), 11.5f,
+                         13.f);
+      c.text(name, pos.x - width / 2, pos.y + dyText, width, fontSize, color,
+             false, true);
     }
-  }
-  for (int k = 1; k <= (v.live ? 2 : 3); k++) {
-    br->SetColor(d2d::argb(k == 3 ? (dark ? 0xff899bb0 : 0xff93aac5) : ruleCol));
-    rt->DrawEllipse(ellipse(bounds[k]), br, 1.f,
-                    k == 3 ? d2d::strokeDash : nullptr);
   }
   if (v.slot >= 0) {
+    if (v.live)
+      d2d::drawArc(rt, br, x, y, min(outer, bounds[v.slot / 8 + 1]) * R,
+                   float(v.slot % 8 * 45) - 112.5f, 45.f, 6.f,
+                   0x40000000u | uint32_t(blue));
     d2d::drawArc(rt, br, x, y, min(outer, bounds[v.slot / 8 + 1]) * R,
-                 float(v.slot % 8 * 45) - 112.5f, 45.f, v.live ? 4.f : 2.f,
+                 float(v.slot % 8 * 45) - 112.5f, 45.f, v.live ? 3.f : 2.f,
                  0xff000000u | uint32_t(blue));
   }
-  if (v.live && hypot(v.dx, v.dy) > R * .16) {
-    br->SetColor(d2d::rgb(blue));
-    if (v.slot >= 0 && slotIndex(slots[v.slot % 8]) < 0) {
-      float len = hypot(v.dx, v.dy), factor = min(1.f, R * .46f / len);
-      rt->DrawLine(D2D1::Point2F(x, y),
-                   D2D1::Point2F(x + factor * v.dx, y + factor * v.dy), br,
-                   1.8f, d2d::strokeDash);
-    }
-    for (int band = 0; band < 2; band++) {
-      float a = (band ? .39f : .16f) * R, b = (band ? .71f : .19f) * R;
-      float length = hypot(v.dx, v.dy);
-      float dx = v.dx / length, dy = v.dy / length;
-      for (auto interval : {pair<float, float>{a, min(b, .47f * R)},
-                            pair<float, float>{.66f * R, b}}) {
-        auto to = min(interval.second, length);
-        if (to > interval.first)
-          rt->DrawLine(D2D1::Point2F(x + dx * interval.first,
-                                     y + dy * interval.first),
-                       D2D1::Point2F(x + dx * to, y + dy * to), br, 1.8f,
-                       d2d::strokeDash);
-      }
-    }
-  }
-  br->SetColor(d2d::argb(dark ? 0xff20252c : 0xffffffff));
+  br->SetColor(d2d::argb(v.live ? (dark ? 0xdc171c22 : 0xebffffff)
+                                : (dark ? 0xff20252c : 0xffffffff)));
   rt->FillEllipse(ellipse(.16f), br);
-  br->SetColor(d2d::argb(ruleCol));
-  rt->DrawEllipse(ellipse(.16f), br, 1.f);
+  br->SetColor(d2d::argb(v.live
+                             ? (v.slot >= 0 ? (0x70000000u | uint32_t(blue))
+                                            : (dark ? 0x40ffffff : 0x35162438))
+                             : ruleCol));
+  rt->DrawEllipse(ellipse(.16f), br, 1.1f);
   int idx = v.slot < 0 ? -1 : slotIndex(slots[v.slot]);
   wstring center = v.slot == -2 ? L"移入圆心" : v.live ? L"取消" : L"选择位置";
   if (v.slot >= 0)
@@ -116,16 +193,21 @@ template <class C> void dial(C &c, const DialVisual &v) {
       center = L"已停用";
     else if (v.live && !a.scope.empty() && !includes(a.scope, v.exe))
       center = L"不适用";
-    c.glyph(glyphFor(a), x, y - (R < 192 ? 0 : 10),
-            clamp(.085f * R, 16.f, 26.f), blue);
+    c.glyph(glyphFor(a), x, y - (R < 192 ? 0.f : (v.live ? 8.5f : 10.f)),
+            v.live ? clamp(.064f * R, 14.f, 19.5f)
+                   : clamp(.078f * R, 15.f, 23.f),
+            blue);
   }
   float w = R * .305f;
   if (R < 192 && idx >= 0) {
     c.text(nameFor(rows[idx]), x - 134, y + R + 11, 268, 12, blue, false, true);
     return;
   }
-  c.text(center, x - w / 2, y + (idx >= 0 ? 12 : 0), w,
-         clamp(w / (center.size() + .5f), 12.f, 15.f), blue, false, true);
+  float centerSize =
+      v.live ? clamp(w / (center.size() + .8f), 10.5f, 12.f)
+             : clamp(w / (center.size() + .6f), 11.5f, 14.f);
+  c.text(center, x - w / 2, y + (idx >= 0 ? (v.live ? 10.5f : 12.f) : 0.f), w,
+         centerSize, blue, false, true);
 }
 template <class C> void wheelView(C &c) {
   WheelRect l;
